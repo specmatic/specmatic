@@ -7,7 +7,6 @@ import io.specmatic.core.Scenario
 import io.specmatic.core.Substitution
 import io.specmatic.core.pattern.ReturnValue
 import java.util.ServiceLoader
-import java.util.concurrent.CopyOnWriteArrayList
 
 sealed interface InterceptResult<out T> {
     data object PassThrough : InterceptResult<Nothing>
@@ -33,28 +32,20 @@ interface ContractTestInterceptor {
     ): InterceptResult<Substitution>
 
     companion object {
-        private val prioritizedInterceptors = CopyOnWriteArrayList<ContractTestInterceptor>()
-        private val serviceLoadedInterceptors by lazy {
-            ServiceLoader.load(ContractTestInterceptor::class.java).toList()
-        }
+        private val scopedInterceptors = ThreadLocal<List<ContractTestInterceptor>>()
 
         fun load(additionalInterceptors: List<ContractTestInterceptor> = emptyList()): List<ContractTestInterceptor> {
-            return prioritizedInterceptors.toList().plus(serviceLoadedInterceptors).plus(additionalInterceptors)
+            val serviceLoadedInterceptors = ServiceLoader.load(ContractTestInterceptor::class.java).toList()
+            return scopedInterceptors.get().orEmpty().plus(serviceLoadedInterceptors).plus(additionalInterceptors)
         }
 
         internal fun <T> withInterceptor(interceptor: ContractTestInterceptor, block: () -> T): T {
-            val registration = register(interceptor)
+            val previous = scopedInterceptors.get()
+            scopedInterceptors.set(listOf(interceptor) + previous.orEmpty())
             return try {
                 block()
             } finally {
-                registration.close()
-            }
-        }
-
-        private fun register(interceptor: ContractTestInterceptor): AutoCloseable {
-            prioritizedInterceptors.add(0, interceptor)
-            return AutoCloseable {
-                prioritizedInterceptors.removeIf { it === interceptor }
+                if (previous == null) scopedInterceptors.remove() else scopedInterceptors.set(previous)
             }
         }
     }
