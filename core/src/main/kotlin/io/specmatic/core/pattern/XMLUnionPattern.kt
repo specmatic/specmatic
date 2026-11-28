@@ -10,7 +10,7 @@ import io.specmatic.core.value.StringValue
 data class XMLUnionPattern(
     val members: List<Pattern>,
     val schemaTypeName: String? = null,
-    val memberTypeNames: List<String> = emptyList()
+    val memberLabels: List<String> = emptyList()
 ) : Pattern by AnyPattern(members, extensions = emptyMap()), ScalarType {
     override fun <C, R> accept(visitor: PatternVisitor<C, R>, context: C): R =
         visitor.scalar(ScalarPatternCase(pattern = this, context = context))
@@ -27,9 +27,9 @@ data class XMLUnionPattern(
             } catch (e: ContractException) {
                 e.failure()
             }
-            val memberName = memberTypeNames.getOrNull(index)
-            if (memberName != null && failure is Result.Failure)
-                Result.Failure("XSD member type '$memberName':", cause = failure)
+            val label = memberLabels.getOrNull(index)
+            if (label != null && failure is Result.Failure)
+                Result.Failure("$label:", cause = failure)
             else failure
         }
         throw ContractException("Value ${StringValue(value).displayableValue()} does not match $typeName.\n\n" +

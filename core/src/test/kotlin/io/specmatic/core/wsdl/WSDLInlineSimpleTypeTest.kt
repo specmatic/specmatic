@@ -88,11 +88,57 @@ class WSDLInlineSimpleTypeTest {
 
     @ParameterizedTest
     @EnumSource(Placement::class)
-    fun `unsupported inline list and union types remain rejected`(placement: Placement) {
-        listOf("<xs:list itemType=\"xs:string\"/>", "<xs:union memberTypes=\"xs:string xs:int\"/>").forEach { body ->
+    fun `unsupported inline list types remain rejected`(placement: Placement) {
+        listOf("<xs:list itemType=\"xs:string\"/>").forEach { body ->
             assertThrows<ContractException> {
                 load(schema(declaration("Request", placement, "<xs:simpleType>$body</xs:simpleType>"), control("Response")))
             }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Placement::class)
+    fun `unsatisfiable inherited enumeration fails during contract loading`(placement: Placement) {
+        val definition = Restriction.ENUMERATION.definition.replace("value=\"4\"", "value=\"3\"")
+        val failure = assertThrows<ContractException> {
+            load(schema(declaration("Request", placement, definition), control("Response")))
+        }
+
+        val declaration = if (placement == Placement.GLOBAL) "Request" else "code"
+        assertThat(failure.report()).contains("name=\"$declaration\"", "No enumerated values", "maxLength=3")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Placement::class)
+    fun `deferred inline union member forms fail during contract loading`(placement: Placement) {
+        mapOf("list" to """<xs:list itemType="xs:string"/>""",
+            "union" to """<xs:union memberTypes="xs:int xs:string"/>""").forEach { (form, member) ->
+            val definition = """<xs:simpleType><xs:union memberTypes="xs:boolean">
+                <xs:simpleType>$member</xs:simpleType>
+            </xs:union></xs:simpleType>"""
+            val failure = assertThrows<ContractException> {
+                load(schema(declaration("Request", placement, definition), control("Response")))
+            }
+            assertThat(failure.report()).contains("XSD union", "inline member 1", "unsupported XSD form '$form'")
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Placement::class)
+    fun `anonymous union declarations keep independent restrictions and show positional errors`(placement: Placement) {
+        val requestType = Restriction.INLINE_MEMBERS_UNION.definition
+        val responseType = requestType.replace("[A-Z]", "[0-9]")
+        val feature = load(schema(declaration("Request", placement, requestType), declaration("Response", placement, responseType)))
+
+        HttpStub(feature, port = testPort()).use { stub ->
+            val rejected = stub.client.execute(request(soap("Request", placement, "12")))
+            assertThat(rejected.status).isEqualTo(400)
+            assertThat(rejected.body.toStringLiteral()).contains("inline member 1")
+            val accepted = stub.client.execute(request(soap("Request", placement, "AB")))
+            assertThat(accepted.status).isEqualTo(200)
+            assertSchemaValidPayload(accepted.body.toStringLiteral(), schema(
+                declaration("Request", placement, requestType), declaration("Response", placement, responseType)
+            ), "Response", placement)
         }
     }
 
@@ -146,6 +192,64 @@ class WSDLInlineSimpleTypeTest {
             </xs:restriction></xs:simpleType>""",
             listOf("AB", "ABCD"), listOf("A", "ABCDE", "12"),
         ),
+        REFERENCED_UNION(
+            """<xs:simpleType><xs:union memberTypes="xs:boolean tns:CodeBase"/></xs:simpleType>""",
+            listOf("true", "AB"), listOf("!", "1234567"),
+        ),
+        INLINE_MEMBERS_UNION(
+            """<xs:simpleType><xs:union><xs:simpleType>
+                <xs:restriction base="xs:string"><xs:pattern value="[A-Z]{2}"/></xs:restriction>
+            </xs:simpleType></xs:union></xs:simpleType>""",
+            listOf("AB"), listOf("true", "abc"),
+        ),
+        MIXED_UNION(
+            """<xs:simpleType><xs:union memberTypes="xs:boolean"><xs:simpleType>
+                <xs:restriction base="xs:string"><xs:pattern value="[A-Z]{2}"/></xs:restriction>
+            </xs:simpleType></xs:union></xs:simpleType>""",
+            listOf("true", "AB"), listOf("abc", "123"),
+        ),
+        ENUMERATION(
+            """<xs:simpleType><xs:restriction base="tns:Mode">
+                <xs:maxLength value="4"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("AUTO"), listOf("MANUAL", "TEST"),
+        ),
+        TOKEN_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="xs:token">
+                <xs:enumeration value="AUTO MODE"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("AUTO MODE", " AUTO  MODE "), listOf("AUTO", "AUTO OTHER"),
+        ),
+        XML_TEXT_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="xs:string">
+                <xs:enumeration value="A&amp;B&#13;C"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("A&amp;B&#13;C"), listOf("AB"),
+        ),
+        UNICODE_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="xs:string">
+                <xs:maxLength value="2"/><xs:enumeration value="🦉"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("🦉"), listOf("X", "🦉X"),
+        ),
+        ENUMERATED_UNION_MEMBER(
+            """<xs:simpleType><xs:union memberTypes="xs:boolean">
+                <xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="AUTO"/></xs:restriction></xs:simpleType>
+            </xs:union></xs:simpleType>""",
+            listOf("true", "AUTO"), listOf("MANUAL"),
+        ),
+        REGEX_GROUP(
+            """<xs:simpleType><xs:restriction base="xs:string">
+                <xs:pattern value="AB(C|D)"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("ABC", "ABD"), listOf("AB", "ABX"),
+        ),
+        REGEX_LITERAL(
+            """<xs:simpleType><xs:restriction base="xs:string">
+                <xs:pattern value="AB\)"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("AB)"), listOf("AB", "ABX"),
+        ),
         NUMBER(
             """<xs:simpleType><xs:restriction base="xs:int"/></xs:simpleType>""",
             listOf("42"), listOf("not-a-number"),
@@ -185,6 +289,9 @@ class WSDLInlineSimpleTypeTest {
                        targetNamespace="$NAMESPACE" elementFormDefault="qualified">
                 <xs:simpleType name="CodeBase"><xs:restriction base="xs:token">
                     <xs:minLength value="2"/><xs:maxLength value="6"/>
+                </xs:restriction></xs:simpleType>
+                <xs:simpleType name="Mode"><xs:restriction base="xs:string">
+                    <xs:enumeration value="AUTO"/><xs:enumeration value="MANUAL"/>
                 </xs:restriction></xs:simpleType>
                 $request
                 $response

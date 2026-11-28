@@ -32,15 +32,15 @@ class WSDLNamedSimpleTypeTest {
     lateinit var directory: File
 
     @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `named union validates each member through mock requests`(nested: Boolean) {
-        val feature = load(UNION, nested)
+    @MethodSource("scalarTypesAndPlacements")
+    fun `named unions and enumerations validate values through mock requests`(kind: Kind, nested: Boolean) {
+        val feature = load(kind.definition, nested)
         HttpStub(feature, port = testPort()).use { stub ->
-            listOf("true", "AB").forEach { value ->
+            kind.valid.forEach { value ->
                 val response = stub.client.execute(request(value, nested))
                 assertThat(response.status).withFailMessage(response.body.toStringLiteral()).isEqualTo(200)
             }
-            listOf("abc", "!").forEach { value ->
+            kind.invalid.forEach { value ->
                 val response = stub.client.execute(request(value, nested))
                 assertThat(response.status).withFailMessage("Accepted $value").isEqualTo(400)
                 assertThat(response.body.toStringLiteral()).contains("Request", value)
@@ -250,6 +250,20 @@ class WSDLNamedSimpleTypeTest {
     enum class Kind(val definition: String, val valid: List<String>, val invalid: List<String>) {
         UNION("""<xs:union memberTypes="xs:boolean tns:Code"/>""", listOf("true", "AB"), listOf("abc", "!")),
         REVERSED_UNION("""<xs:union memberTypes="tns:Code xs:boolean"/>""", listOf("false", "BA"), listOf("abc", "!")),
+        INLINE_MEMBERS_UNION(
+            """<xs:union><xs:simpleType><xs:restriction base="tns:Code"/></xs:simpleType></xs:union>""",
+            listOf("AB"), listOf("abc", "true"),
+        ),
+        MIXED_UNION(
+            """<xs:union memberTypes="xs:boolean"><xs:simpleType>
+                <xs:restriction base="tns:Code"/>
+            </xs:simpleType></xs:union>""",
+            listOf("true", "AB"), listOf("abc", "!"),
+        ),
+        ENUMERATION(
+            """<xs:restriction base="tns:Mode"><xs:maxLength value="4"/></xs:restriction>""",
+            listOf("AUTO"), listOf("MANUAL", "TEST"),
+        ),
         LIST("""<xs:list itemType="tns:Code"/>""", listOf("BA AA", "", " BA\tAA\n"), listOf("BA a1", "BA AAA")),
         STRING_LIST("""<xs:list itemType="xs:string"/>""", listOf("BA AA", "", " \t\n"), emptyList()),
     }
@@ -264,7 +278,10 @@ class WSDLNamedSimpleTypeTest {
         private const val NAMESPACE = "urn:named-simple-types"
         private const val SOAP_NAMESPACE = "http://schemas.xmlsoap.org/soap/envelope/"
         private const val CODE = """<xs:simpleType name="CodeBase"><xs:restriction base="xs:string"><xs:minLength value="2"/><xs:maxLength value="2"/><xs:pattern value="[A-Z]+"/></xs:restriction></xs:simpleType>
-            <xs:simpleType name="Code"><xs:restriction base="tns:CodeBase"/></xs:simpleType>"""
+            <xs:simpleType name="Code"><xs:restriction base="tns:CodeBase"/></xs:simpleType>
+            <xs:simpleType name="Mode"><xs:restriction base="xs:string">
+                <xs:enumeration value="AUTO"/><xs:enumeration value="MANUAL"/>
+            </xs:restriction></xs:simpleType>"""
         private const val UNION = """<xs:union memberTypes="xs:boolean tns:Code"/>"""
         private fun soap(name: String, value: String, nested: Boolean = false): String {
             val content = if (nested) "<t:code>$value</t:code>" else value
@@ -284,12 +301,16 @@ class WSDLNamedSimpleTypeTest {
                 case("""<xs:list itemType="tns:Values"/>""", "XSD type 'tns:Values' has a circular type reference"),
                 case("""<xs:union/>""", "XSD union 'Values' must name at least one member type"),
                 case("""<xs:list/>""", "XSD list 'Values' must name an item type"),
-                case("""<xs:union><xs:simpleType><xs:restriction base="xs:string"/></xs:simpleType></xs:union>""", "Reference named XSD types instead"),
+                case("""<xs:union memberTypes="xs:boolean"><xs:simpleType><xs:list itemType="xs:string"/></xs:simpleType></xs:union>""", "inline member 1 uses unsupported XSD form 'list'"),
                 case("""<xs:list><xs:simpleType><xs:restriction base="xs:string"/></xs:simpleType></xs:list>""", "Reference a named XSD type instead"),
                 case("""<xs:union memberTypes="tns:Restricted"/>""", "regular-expression restrictions on XSD union 'Base'", restricted("""<xs:union memberTypes="xs:boolean xs:string"/>""")),
                 case("""<xs:list itemType="tns:Restricted"/>""", "regular-expression restrictions on XSD list 'Base'", restricted("""<xs:list itemType="xs:string"/>""")),
             )
         }
+        @JvmStatic
+        fun scalarTypesAndPlacements() = Kind.entries.filterNot { it == Kind.LIST || it == Kind.STRING_LIST }
+            .flatMap { kind -> listOf(false, true).map { Arguments.of(kind, it) } }
+
         @JvmStatic
         fun typesAndPlacements() = Kind.entries.flatMap { kind -> listOf(false, true).map { Arguments.of(kind, it) } }
         private fun declaration(name: String, nested: Boolean) = if (nested)
