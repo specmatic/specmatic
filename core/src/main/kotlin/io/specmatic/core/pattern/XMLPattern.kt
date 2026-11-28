@@ -876,7 +876,7 @@ data class XMLPattern(
     private fun expectingEmpty(sampleData: XMLNode, type: Pattern, resolver: Resolver): Boolean {
         val resolvedPatternSet = type.patternSet(resolver).map { resolvedHop(it, resolver) }
         return sampleData.childNodes.isEmpty() && pattern.nodes.size == 1 && (EmptyStringPattern in resolvedPatternSet || StringPattern() in resolvedPatternSet ||
-            (type is XMLListPattern && type.matches(StringValue(""), resolver).isSuccess()))
+            ((type is XMLListPattern || type is XMLStringEnumerationPattern) && type.matches(StringValue(""), resolver).isSuccess()))
     }
 
     override fun listOf(valueList: List<Value>, resolver: Resolver): Value {

@@ -1,5 +1,6 @@
 package io.specmatic.core.wsdl.parser.message
 
+import io.specmatic.core.Resolver
 import io.specmatic.core.log.logger
 import io.specmatic.core.pattern.XMLListPattern
 import io.specmatic.core.pattern.XMLUnionPattern
@@ -7,6 +8,9 @@ import io.specmatic.core.pattern.parsedPattern
 import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.pattern.Pattern
 import io.specmatic.core.pattern.RegexMatchMode
+import io.specmatic.core.pattern.StringPattern
+import io.specmatic.core.pattern.XsdStringWhitespace
+import io.specmatic.core.pattern.wsdlStringEnumerationToken
 import io.specmatic.core.pattern.WSDLTypeDerivationMethod
 import io.specmatic.core.pattern.XMLPattern
 import io.specmatic.core.value.FullyQualifiedName
@@ -71,7 +75,9 @@ private enum class PrimitiveFamily {
 internal data class StringRestrictions(
     val minLength: Int? = null,
     val maxLength: Int? = null,
-    val regex: String? = null
+    val regex: String? = null,
+    val enumeration: Set<String>? = null,
+    val enumerationPatternGroups: List<List<String>> = emptyList(),
 ) {
     val isEmpty: Boolean
         get() = minLength == null && maxLength == null && regex == null
@@ -80,7 +86,13 @@ internal data class StringRestrictions(
         StringRestrictions(
             minLength = listOfNotNull(minLength, narrower.minLength).maxOrNull(),
             maxLength = listOfNotNull(maxLength, narrower.maxLength).minOrNull(),
-            regex = narrower.regex ?: regex
+            regex = narrower.regex ?: regex,
+            enumeration = when {
+                enumeration == null -> narrower.enumeration
+                narrower.enumeration == null -> enumeration
+                else -> enumeration intersect narrower.enumeration
+            },
+            enumerationPatternGroups = enumerationPatternGroups + narrower.enumerationPatternGroups
         )
 }
 
@@ -107,9 +119,9 @@ private sealed interface ResolvedSimpleType {
     fun types(): Map<String, Pattern> = emptyMap()
 }
 
-private data class ResolvedCompositeSimpleType(val name: FullyQualifiedName, val content: Pattern) : ResolvedSimpleType {
+private data class ResolvedCompositeSimpleType(val name: FullyQualifiedName?, val content: Pattern) : ResolvedSimpleType {
     private val key = "XMLSimpleValue_" + java.util.Base64.getUrlEncoder().withoutPadding()
-        .encodeToString("${name.namespace}#${name.localName}".toByteArray(Charsets.UTF_8))
+        .encodeToString((name?.let { "${it.namespace}#${it.localName}" } ?: java.util.UUID.randomUUID().toString()).toByteArray(Charsets.UTF_8))
 
     override fun value() = StringValue("($key)")
     override fun pattern() = content
@@ -134,7 +146,13 @@ private data class ResolvedAtomicSimpleType(
 ) : ResolvedSimpleType {
     override fun withRestrictions(narrower: StringRestrictions): ResolvedSimpleType {
         return when {
-            family == PrimitiveFamily.STRING -> copy(restrictions = restrictions.merge(narrower))
+            family == PrimitiveFamily.STRING -> {
+                val whitespace = enumerationWhitespace
+                val normalized = if (whitespace == null) narrower else narrower.copy(
+                    enumeration = narrower.enumeration?.map(whitespace::normalize)?.toSet()
+                )
+                copy(restrictions = restrictions.merge(normalized))
+            }
             family == PrimitiveFamily.DATE -> copy(restrictions = restrictions.merge(narrower).withoutUnsupportedDateRegex())
             else -> this
         }
@@ -142,7 +160,36 @@ private data class ResolvedAtomicSimpleType(
 
     override fun pattern(): Pattern = parsedPattern(value().string)
 
+    private val enumerationWhitespace: XsdStringWhitespace? get() = when (primitiveName) {
+        "string" -> XsdStringWhitespace.PRESERVE
+        "normalizedString" -> XsdStringWhitespace.REPLACE
+        "token", "language", "Name", "NCName", "ID", "IDREF", "ENTITY", "NMTOKEN" -> XsdStringWhitespace.COLLAPSE
+        else -> null
+    }
+
     override fun value(): StringValue {
+        val whitespace = enumerationWhitespace
+        if (family == PrimitiveFamily.STRING && whitespace != null && restrictions.enumeration != null) {
+            val constraints = restrictions.enumerationPatternGroups.map { group ->
+                group.map { StringPattern(regex = it, matchMode = RegexMatchMode.WHOLE_VALUE) }
+            }
+            val resolver = Resolver()
+            val values = restrictions.enumeration.map(whitespace::normalize).distinct().filter { value ->
+                val length = value.codePointCount(0, value.length)
+                length >= (restrictions.minLength ?: 0) &&
+                    length <= (restrictions.maxLength ?: Int.MAX_VALUE) &&
+                    constraints.all { group -> group.any { it.matches(StringValue(value), resolver).isSuccess() } }
+            }
+            if (values.isEmpty()) {
+                val facets = listOfNotNull(
+                    restrictions.minLength?.let { "minLength=$it" },
+                    restrictions.maxLength?.let { "maxLength=$it" },
+                ) + restrictions.enumerationPatternGroups.flatten().map { "pattern='$it'" }
+                val detail = facets.joinToString().takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+                throw ContractException("No enumerated values satisfy the combined XSD enumeration restrictions$detail. Check the allowed values and inherited facets.")
+            }
+            return wsdlStringEnumerationToken(values, whitespace)
+        }
         return when {
             family == PrimitiveFamily.DATE && !restrictions.isEmpty -> constrainedStringValue(restrictions, "xsd-date")
             family == PrimitiveFamily.STRING && !restrictions.isEmpty -> constrainedStringValue(restrictions)
@@ -269,7 +316,14 @@ private fun restrictionFacets(element: XMLNode): StringRestrictions {
     return StringRestrictions(
         minLength = restrictionNode.findNumericRestrictionValue("minLength"),
         maxLength = restrictionNode.findNumericRestrictionValue("maxLength"),
-        regex = restrictionNode.findRestrictionPattern()
+        regex = restrictionNode.findRestrictionPattern(),
+        enumerationPatternGroups = restrictionNode.childNodes.filterIsInstance<XMLNode>()
+            .filter { it.name == "pattern" }.map { it.getAttributeValue("value") }
+            .takeIf { it.isNotEmpty() }?.let { listOf(it) }.orEmpty(),
+        enumeration = restrictionNode.childNodes.filterIsInstance<XMLNode>()
+            .filter { it.name == "enumeration" }
+            .takeIf { it.isNotEmpty() }
+            ?.map { it.getAttributeValue("value") }?.toSet()
     )
 }
 
@@ -316,35 +370,51 @@ private fun constrainedStringValue(restrictions: StringRestrictions, tokenName: 
 fun elementTypeValue(element: XMLNode): StringValue =
     primitiveTypeValue(simpleTypeName(element))
 
-fun simpleTypeValue(element: XMLNode, wsdl: WSDL): StringValue =
-    resolveSimpleType(element, wsdl, emptySet()).value()
+fun simpleTypeValue(element: XMLNode, wsdl: WSDL): StringValue {
+    val inlineType = element.findFirstChildByName("simpleType") ?: element.takeUnless { "name" in it.attributes }
+    if (inlineType?.findFirstChildByName("union") != null) unsupportedInlineSimpleType("union")
+    return resolveSimpleType(element, wsdl, emptySet()).value()
+}
 
 private fun unsupportedInlineSimpleType(kind: String): Nothing =
     throw ContractException("Specmatic does not support inline XSD ${kind}s. Define and reference a named XSD $kind.")
 
 private fun resolveSimpleType(element: XMLNode, wsdl: WSDL, visited: Set<SimpleTypeReferenceKey>, requireSupportedPrimitive: Boolean = false): ResolvedSimpleType {
     val inlineType = element.findFirstChildByName("simpleType")
-    if (inlineType?.findFirstChildByName("union") != null) unsupportedInlineSimpleType("union")
     if (inlineType?.findFirstChildByName("list") != null) unsupportedInlineSimpleType("list")
-    element.findFirstChildByName("union")?.let { union ->
-        if (element.name != "simpleType" || !element.attributes.containsKey("name"))
-            unsupportedInlineSimpleType("union")
-        val name = element.namedTypeFullyQualifiedName(wsdl)
-        val references = union.attributes["memberTypes"]?.string?.trim()?.split(Regex("[ \t\r\n]+"))
-            ?.filter(String::isNotEmpty).orEmpty()
-        if (union.childNodes.filterIsInstance<XMLNode>().any { it.name != "annotation" })
-            throw ContractException("Specmatic does not support inline member definitions in XSD union '${name.localName}'. Reference named XSD types instead.")
-        if (references.isEmpty())
-            throw ContractException("XSD union '${name.localName}' must name at least one member type.")
-        val key = SimpleTypeReferenceKey(name.namespace, name.localName)
-        val members = references.map { qName ->
+    val unionType = inlineType ?: element
+    unionType.findFirstChildByName("union")?.let { union ->
+        val name = unionType.takeIf { it.name == "simpleType" && "name" in it.attributes }
+            ?.namedTypeFullyQualifiedName(wsdl)
+        val context = name?.let { "XSD union '${it.localName}'" } ?: "XSD union on ${element.oneLineDescription}"
+        val references = union.attributes["memberTypes"]?.string.orEmpty()
+            .split(Regex("[ \t\r\n]+")).filter(String::isNotEmpty)
+        val inlineMembers = union.childNodes.filterIsInstance<XMLNode>().filter { it.name != "annotation" }
+        if (references.isEmpty() && inlineMembers.isEmpty())
+            throw ContractException("$context must name at least one member type or declare an inline restriction member.")
+        val memberReferences = name?.let { visited + SimpleTypeReferenceKey(it.namespace, it.localName) } ?: visited
+        val referencedPatterns = references.map { qName ->
             try {
-                resolveSimpleType(union.copy(attributes = union.attributes.plus("type" to StringValue(qName))), wsdl, visited + key, requireSupportedPrimitive = true).pattern()
+                val reference = union.copy(childNodes = emptyList()).plusAttributes(mapOf("type" to StringValue(qName)))
+                resolveSimpleType(reference, wsdl, memberReferences, requireSupportedPrimitive = true).pattern()
             } catch (e: ContractException) {
-                throw ContractException("XSD union '${name.localName}' cannot use member type '$qName'.", exceptionCause = e)
+                throw ContractException("$context cannot use member type '$qName'.", exceptionCause = e)
             }
         }
-        return ResolvedCompositeSimpleType(name, XMLUnionPattern(members, name.localName, references))
+        val inlineLabels = inlineMembers.indices.map { "inline member ${it + 1}" }
+        val inlinePatterns = inlineMembers.mapIndexed { index, member ->
+            val label = inlineLabels[index]
+            val form = member.childNodes.filterIsInstance<XMLNode>().firstOrNull { it.name != "annotation" }?.name
+            if (member.name != "simpleType" || form != "restriction")
+                throw ContractException("$context $label uses unsupported XSD form '${form ?: member.name}'. Use a supported named type reference or an inline restriction.")
+            try {
+                resolveSimpleType(member, wsdl, memberReferences, requireSupportedPrimitive = true).pattern()
+            } catch (e: ContractException) {
+                throw ContractException("$context cannot use $label.", exceptionCause = e)
+            }
+        }
+        val labels = references.map { "XSD member type '$it'" } + inlineLabels.map { "XSD $it" }
+        return ResolvedCompositeSimpleType(name, XMLUnionPattern(referencedPatterns + inlinePatterns, name?.localName, labels))
     }
     element.findFirstChildByName("list")?.let { list ->
         if (element.name != "simpleType" || !element.attributes.containsKey("name"))
@@ -388,7 +458,16 @@ private fun resolveSimpleType(element: XMLNode, wsdl: WSDL, visited: Set<SimpleT
         }
     }
 
-    return resolvedBase.withRestrictions(restrictionFacets(element))
+    val resolved = resolvedBase.withRestrictions(restrictionFacets(element))
+    if (resolved is ResolvedAtomicSimpleType && resolved.restrictions.enumeration != null) {
+        try {
+            resolved.value()
+        } catch (e: Exception) {
+            if (e !is ContractException && e !is IllegalArgumentException) throw e
+            throw ContractException("Invalid XSD enumeration on ${element.oneLineDescription}.", exceptionCause = e)
+        }
+    }
+    return resolved
 }
 
 private fun resolveComplexSimpleContentBase(

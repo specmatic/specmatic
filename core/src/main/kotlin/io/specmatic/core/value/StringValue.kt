@@ -41,6 +41,7 @@ data class StringValue(val string: String = "", private val xml: Boolean) : Valu
     override fun toStringLiteral(): String {
         if (xml) {
             return StringEscapeUtils.escapeXml11(string)
+                .replace("\t", "&#9;").replace("\n", "&#10;").replace("\r", "&#13;")
         }
 
         return string

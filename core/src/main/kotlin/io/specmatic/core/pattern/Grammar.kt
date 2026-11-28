@@ -95,11 +95,11 @@ fun isNumberPatternWithRestrictions(patternValue: String): Boolean {
 }
 
 private fun restrictionValues(tokens: List<String>): Map<String, String> =
-    tokens.drop(1)
+    tokens.drop(1).dropLast(1).plus(tokens.last().removeSuffix(")"))
         .chunked(2)
         .associate { restriction ->
             val name = restriction[0]
-            val value = restriction[1].removeSuffix(")")
+            val value = restriction[1]
             name to value
         }
 
@@ -206,6 +206,15 @@ fun stringToPattern(patternValue: String, key: String?): Pattern =
         else -> ExactValuePattern(StringValue(patternValue))
     }
 
+// Two separators distinguish this internal token from a lookup key and pattern.
+private const val WSDL_STRING_ENUMERATION_PREFIX = "(wsdl-string-enumeration::"
+
+internal fun wsdlStringEnumerationToken(values: List<String>, whitespace: XsdStringWhitespace): StringValue {
+    val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+    val encoded = values.joinToString(",") { encoder.encodeToString(it.toByteArray(Charsets.UTF_8)) }
+    return StringValue("$WSDL_STRING_ENUMERATION_PREFIX${whitespace.name}:$encoded)")
+}
+
 fun parsedPattern(rawContent: String, key: String? = null, typeAlias: String? = null, isWSDL: Boolean = false): Pattern {
     return rawContent.trim().removePrefix(UTF_BYTE_ORDER_MARK).let {
         when {
@@ -219,6 +228,19 @@ fun parsedPattern(rawContent: String, key: String? = null, typeAlias: String? = 
                 CsvPattern(innerPattern)
             }
 
+            it.startsWith(WSDL_STRING_ENUMERATION_PREFIX) && it.endsWith(")") -> {
+                val payload = it.removePrefix(WSDL_STRING_ENUMERATION_PREFIX).removeSuffix(")")
+                try {
+                    val whitespace = XsdStringWhitespace.valueOf(payload.substringBefore(":"))
+                    val decoder = java.util.Base64.getUrlDecoder()
+                    val values = payload.substringAfter(":").split(",").map { value ->
+                        StringValue(decoder.decode(value).toString(Charsets.UTF_8), xml = true)
+                    }
+                    XMLStringEnumerationPattern(EnumPattern(values, key = key, typeAlias = typeAlias), whitespace)
+                } catch (e: IllegalArgumentException) {
+                    throw ContractException("Invalid encoded WSDL string enumeration.", exceptionCause = e)
+                }
+            }
             it.isEmpty() -> EmptyStringPattern
             it.startsWith("{") -> toJSONObjectPattern(it, typeAlias = typeAlias)
             it.startsWith("[") -> JSONArrayPattern(it, typeAlias = typeAlias)

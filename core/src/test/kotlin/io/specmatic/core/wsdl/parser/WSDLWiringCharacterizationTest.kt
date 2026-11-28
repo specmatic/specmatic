@@ -1203,7 +1203,7 @@ class WSDLWiringCharacterizationTest {
     }
 
     @Test
-    fun `inline simpleType attribute resolves restriction base`() {
+    fun `inline simpleType attribute enforces string enumeration`() {
         val personPattern = personPatternForAttribute(
             """
             <xsd:attribute name="name" use="required">
@@ -1216,11 +1216,13 @@ class WSDLWiringCharacterizationTest {
             """.trimIndent()
         )
 
-        assertXmlAttribute(personPattern, "name", "(string)")
+        val attribute = personPattern.pattern.attributes.getValue("name")
+        assertThat(attribute.matches(StringValue("FS-XML"), Resolver()).isSuccess()).isTrue()
+        assertThat(attribute.matches(StringValue("OTHER"), Resolver()).isSuccess()).isFalse()
     }
 
     @Test
-    fun `referenced simpleType attribute resolves restriction base`() {
+    fun `referenced simpleType attribute enforces string enumeration`() {
         val personPattern = personPatternForAttribute(
             """<xsd:attribute name="name" type="tns:name" use="required"/>""",
             """
@@ -1232,7 +1234,9 @@ class WSDLWiringCharacterizationTest {
             """.trimIndent()
         )
 
-        assertXmlAttribute(personPattern, "name", "(string)")
+        val attribute = personPattern.pattern.attributes.getValue("name")
+        assertThat(attribute.matches(StringValue("FS-XML"), Resolver()).isSuccess()).isTrue()
+        assertThat(attribute.matches(StringValue("OTHER"), Resolver()).isSuccess()).isFalse()
     }
 
     @Test
