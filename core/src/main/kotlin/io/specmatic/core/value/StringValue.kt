@@ -40,8 +40,7 @@ data class StringValue(val string: String = "", private val xml: Boolean) : Valu
 
     override fun toStringLiteral(): String {
         if (xml) {
-            return StringEscapeUtils.escapeXml11(string)
-                .replace("\t", "&#9;").replace("\n", "&#10;").replace("\r", "&#13;")
+            return escapeXmlPreservingWhitespace(string)
         }
 
         return string
@@ -101,3 +100,9 @@ data class StringValue(val string: String = "", private val xml: Boolean) : Valu
         private const val ALTERATION_CHARACTER = "_"
     }
 }
+
+private fun escapeXmlPreservingWhitespace(value: String): String =
+    StringEscapeUtils.escapeXml11(value)
+        .replace("\t", "&#9;")
+        .replace("\n", "&#10;")
+        .replace("\r", "&#13;")

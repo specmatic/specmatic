@@ -206,7 +206,6 @@ fun stringToPattern(patternValue: String, key: String?): Pattern =
         else -> ExactValuePattern(StringValue(patternValue))
     }
 
-// Two separators distinguish this internal token from a lookup key and pattern.
 private const val WSDL_STRING_ENUMERATION_PREFIX = "(wsdl-string-enumeration::"
 
 internal fun wsdlStringEnumerationToken(values: List<String>, whitespace: XsdStringWhitespace): StringValue {
