@@ -131,9 +131,14 @@ class WSDLNamedSimpleTypeTest {
     }
 
     @ParameterizedTest
-    @CsvSource("union,attribute", "list,attribute", "union,simpleContent", "list,simpleContent")
+    @CsvSource("union,attribute", "list,attribute", "union,simpleContent", "list,simpleContent",
+        "enum,attribute", "enum,simpleContent")
     fun `named simple types retain validation in attributes and simple content`(kind: String, carrier: String) {
-        val definition = if (kind == "union") UNION else """<xs:list itemType="tns:Code"/>"""
+        val definition = when (kind) {
+            "union" -> UNION
+            "enum" -> Kind.ENUMERATION.definition
+            else -> """<xs:list itemType="tns:Code"/>"""
+        }
         val document = schema(definition).let { source ->
             listOf("Request", "Response").fold(source) { xml, name ->
                 val content = if (carrier == "attribute") """<xs:attribute name="code" type="tns:Values" use="required"/>"""
@@ -144,7 +149,11 @@ class WSDLNamedSimpleTypeTest {
         val feature = parseContractFileToFeature(directory.resolve("consumer.wsdl").apply { writeText(wsdl(document)) })
         fun payload(name: String, value: String) = if (carrier == "attribute")
             soap(name, "").replace("<t:$name>", """<t:$name code="$value">""") else soap(name, value)
-        val valid = if (kind == "union") listOf("true", "AB") else listOf("BA AA", "")
+        val valid = when (kind) {
+            "union" -> listOf("true", "AB")
+            "enum" -> listOf("AUTO")
+            else -> listOf("BA AA", "")
+        }
         HttpStub(feature, port = testPort()).use { stub ->
             valid.forEach { value ->
                 val response = stub.client.execute(request(value).copy(body = StringValue(payload("Request", value))))

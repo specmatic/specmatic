@@ -49,7 +49,7 @@ internal fun anyTypeContent(wsdl: WSDL): XMLAnyTypeContent {
                     Pair(info.effectiveMembers.single().withWSDLNamespaceRequirements(version),
                         info.types.mapValues { (_, pattern) -> pattern.withWSDLNamespaceRequirements(version) })
                 }
-                "attribute" -> attributes[key] = lazy { AttributeElement(declaration.addSchema(schema), wsdl).type.exactMatchElseType() }
+                "attribute" -> attributes[key] = lazy { AttributeElement(declaration.addSchema(schema), wsdl).type }
             }
         }
     }

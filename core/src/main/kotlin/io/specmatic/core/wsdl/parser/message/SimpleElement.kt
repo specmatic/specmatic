@@ -10,7 +10,8 @@ import io.specmatic.core.pattern.Pattern
 import io.specmatic.core.pattern.RegexMatchMode
 import io.specmatic.core.pattern.StringPattern
 import io.specmatic.core.pattern.XsdStringWhitespace
-import io.specmatic.core.pattern.wsdlStringEnumerationToken
+import io.specmatic.core.pattern.EnumPattern
+import io.specmatic.core.pattern.XMLStringEnumerationPattern
 import io.specmatic.core.pattern.WSDLTypeDerivationMethod
 import io.specmatic.core.pattern.XMLPattern
 import io.specmatic.core.value.FullyQualifiedName
@@ -116,16 +117,20 @@ private sealed interface ResolvedSimpleType {
     fun withRestrictions(narrower: StringRestrictions): ResolvedSimpleType
     fun value(): StringValue
     fun pattern(): Pattern
+    fun xmlPattern(): Pattern = value().exactMatchElseType()
     fun types(): Map<String, Pattern> = emptyMap()
 }
 
-private data class ResolvedCompositeSimpleType(val name: FullyQualifiedName?, val content: Pattern) : ResolvedSimpleType {
-    private val key = "XMLSimpleValue_" + java.util.Base64.getUrlEncoder().withoutPadding()
-        .encodeToString((name?.let { "${it.namespace}#${it.localName}" } ?: java.util.UUID.randomUUID().toString()).toByteArray(Charsets.UTF_8))
+private data class ResolvedCompositeSimpleType(private val name: FullyQualifiedName?, val content: Pattern) : ResolvedSimpleType {
+    private val key: String? = name?.let {
+        "XMLSimpleValue_" + java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("${it.namespace}#${it.localName}".toByteArray(Charsets.UTF_8))
+    }
 
-    override fun value() = StringValue("($key)")
+    override fun value() = StringValue("(${checkNotNull(key)})")
     override fun pattern() = content
-    override fun types() = mapOf(key to content)
+    override fun xmlPattern(): Pattern = if (name == null) content else super.xmlPattern()
+    override fun types() = key?.let { mapOf(it to content) }.orEmpty()
     override fun withRestrictions(narrower: StringRestrictions): ResolvedSimpleType {
         if (!narrower.isEmpty) {
             val restrictions = listOfNotNull(
@@ -158,7 +163,9 @@ private data class ResolvedAtomicSimpleType(
         }
     }
 
-    override fun pattern(): Pattern = parsedPattern(value().string)
+    override fun pattern(): Pattern = enumerationPattern ?: parsedPattern(value().string)
+
+    override fun xmlPattern(): Pattern = enumerationPattern ?: super.xmlPattern()
 
     private val enumerationWhitespace: XsdStringWhitespace? get() = when (primitiveName) {
         "string" -> XsdStringWhitespace.PRESERVE
@@ -167,7 +174,9 @@ private data class ResolvedAtomicSimpleType(
         else -> null
     }
 
-    override fun value(): StringValue {
+    private val enumerationPattern: Pattern? by lazy { buildEnumerationPattern() }
+
+    private fun buildEnumerationPattern(): Pattern? {
         val whitespace = enumerationWhitespace
         if (family == PrimitiveFamily.STRING && whitespace != null && restrictions.enumeration != null) {
             val constraints = restrictions.enumerationPatternGroups.map { group ->
@@ -188,8 +197,12 @@ private data class ResolvedAtomicSimpleType(
                 val detail = facets.joinToString().takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
                 throw ContractException("No enumerated values satisfy the combined XSD enumeration restrictions$detail. Check the allowed values and inherited facets.")
             }
-            return wsdlStringEnumerationToken(values, whitespace)
+            return XMLStringEnumerationPattern(EnumPattern(values.map { StringValue(it, xml = true) }), whitespace)
         }
+        return null
+    }
+
+    override fun value(): StringValue {
         return when {
             family == PrimitiveFamily.DATE && !restrictions.isEmpty -> constrainedStringValue(restrictions, "xsd-date")
             family == PrimitiveFamily.STRING && !restrictions.isEmpty -> constrainedStringValue(restrictions)
@@ -208,12 +221,23 @@ fun createSimpleTypeInfo(
 
     val namespaceUri = resolvedElement.fullyQualifiedName(wsdl).namespace
     val resolvedType = resolveSimpleType(typeSourceNode, wsdl, emptySet())
-    val typeInfo = createSimpleType(typeSourceNode, wsdl, resolvedElement, resolvedType.value()).let { (nodes, prefix) ->
+    val valuePattern = if (typeSourceNode.findFirstChildByName("simpleType") != null) {
+        resolvedType.pattern()
+    } else {
+        resolvedType.xmlPattern()
+    }
+    val valueNode = when (valuePattern) {
+        is XMLStringEnumerationPattern -> null
+        is XMLUnionPattern -> null
+        else -> resolvedType.value()
+    }
+    val typeInfo = createSimpleType(typeSourceNode, wsdl, resolvedElement, valueNode).let { (nodes, prefix) ->
         toTypeInfo(
             nodes = nodes,
             existingTypes = existingTypes.plus(resolvedType.types()),
             prefix = prefix,
             namespaceUri = namespaceUri,
+            valuePattern = valuePattern,
         )
     }
 
@@ -223,14 +247,14 @@ fun createSimpleTypeInfo(
 fun createSimpleType(element: XMLNode, wsdl: WSDL, actualElement: XMLNode? = null): Pair<List<XMLValue>, String?> =
     createSimpleType(element, wsdl, actualElement, simpleTypeValue(element, wsdl))
 
-private fun createSimpleType(element: XMLNode, wsdl: WSDL, actualElement: XMLNode?, value: StringValue): Pair<List<XMLValue>, String?> {
+private fun createSimpleType(element: XMLNode, wsdl: WSDL, actualElement: XMLNode?, value: StringValue?): Pair<List<XMLValue>, String?> {
     val resolvedElement = actualElement ?: element
 
     val specmaticAttributes = deriveSpecmaticAttributes(resolvedElement)
     val fqname = resolvedElement.fullyQualifiedName(wsdl)
     val prefix = fqname.prefix.ifBlank { null }
 
-    return Pair(listOf(XMLNode(fqname.qName, specmaticAttributes, listOf(value))), prefix)
+    return Pair(listOf(XMLNode(fqname.qName, specmaticAttributes, listOfNotNull(value))), prefix)
 }
 
 private fun toTypeInfo(
@@ -238,10 +262,11 @@ private fun toTypeInfo(
     existingTypes: Map<String, Pattern>,
     prefix: String?,
     namespaceUri: String? = null,
+    valuePattern: Pattern,
 ): WSDLTypeInfo {
     val members = nodes.map {
-        XMLPattern(it as XMLNode)
-            .plusNamespaceUri(namespaceUri)
+        val pattern = XMLPattern(it as XMLNode).plusNamespaceUri(namespaceUri)
+        pattern.copy(pattern = pattern.pattern.copy(nodes = listOf(valuePattern)))
     }
 
     return if (prefix != null) {
@@ -370,10 +395,17 @@ private fun constrainedStringValue(restrictions: StringRestrictions, tokenName: 
 fun elementTypeValue(element: XMLNode): StringValue =
     primitiveTypeValue(simpleTypeName(element))
 
-fun simpleTypeValue(element: XMLNode, wsdl: WSDL): StringValue {
+fun simpleTypeValue(element: XMLNode, wsdl: WSDL): StringValue = resolveSimpleTypeForValue(element, wsdl).value()
+
+internal fun simpleTypePattern(element: XMLNode, wsdl: WSDL, inline: Boolean = false): Pattern {
+    val resolved = resolveSimpleTypeForValue(element, wsdl)
+    return if (inline) resolved.pattern() else resolved.xmlPattern()
+}
+
+private fun resolveSimpleTypeForValue(element: XMLNode, wsdl: WSDL): ResolvedSimpleType {
     val inlineType = element.findFirstChildByName("simpleType") ?: element.takeUnless { "name" in it.attributes }
     if (inlineType?.findFirstChildByName("union") != null) unsupportedInlineSimpleType("union")
-    return resolveSimpleType(element, wsdl, emptySet()).value()
+    return resolveSimpleType(element, wsdl, emptySet())
 }
 
 private fun unsupportedInlineSimpleType(kind: String): Nothing =
@@ -461,7 +493,7 @@ private fun resolveSimpleType(element: XMLNode, wsdl: WSDL, visited: Set<SimpleT
     val resolved = resolvedBase.withRestrictions(restrictionFacets(element))
     if (resolved is ResolvedAtomicSimpleType && resolved.restrictions.enumeration != null) {
         try {
-            resolved.value()
+            resolved.xmlPattern()
         } catch (e: Exception) {
             if (e !is ContractException && e !is IllegalArgumentException) throw e
             throw ContractException("Invalid XSD enumeration on ${element.oneLineDescription}.", exceptionCause = e)
