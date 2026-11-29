@@ -206,14 +206,6 @@ fun stringToPattern(patternValue: String, key: String?): Pattern =
         else -> ExactValuePattern(StringValue(patternValue))
     }
 
-private const val WSDL_STRING_ENUMERATION_PREFIX = "(wsdl-string-enumeration::"
-
-internal fun wsdlStringEnumerationToken(values: List<String>, whitespace: XsdStringWhitespace): StringValue {
-    val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
-    val encoded = values.joinToString(",") { encoder.encodeToString(it.toByteArray(Charsets.UTF_8)) }
-    return StringValue("$WSDL_STRING_ENUMERATION_PREFIX${whitespace.name}:$encoded)")
-}
-
 fun parsedPattern(rawContent: String, key: String? = null, typeAlias: String? = null, isWSDL: Boolean = false): Pattern {
     return rawContent.trim().removePrefix(UTF_BYTE_ORDER_MARK).let {
         when {
@@ -227,19 +219,6 @@ fun parsedPattern(rawContent: String, key: String? = null, typeAlias: String? = 
                 CsvPattern(innerPattern)
             }
 
-            it.startsWith(WSDL_STRING_ENUMERATION_PREFIX) && it.endsWith(")") -> {
-                val payload = it.removePrefix(WSDL_STRING_ENUMERATION_PREFIX).removeSuffix(")")
-                try {
-                    val whitespace = XsdStringWhitespace.valueOf(payload.substringBefore(":"))
-                    val decoder = java.util.Base64.getUrlDecoder()
-                    val values = payload.substringAfter(":").split(",").map { value ->
-                        StringValue(decoder.decode(value).toString(Charsets.UTF_8), xml = true)
-                    }
-                    XMLStringEnumerationPattern(EnumPattern(values, key = key, typeAlias = typeAlias), whitespace)
-                } catch (e: IllegalArgumentException) {
-                    throw ContractException("Invalid encoded WSDL string enumeration.", exceptionCause = e)
-                }
-            }
             it.isEmpty() -> EmptyStringPattern
             it.startsWith("{") -> toJSONObjectPattern(it, typeAlias = typeAlias)
             it.startsWith("[") -> JSONArrayPattern(it, typeAlias = typeAlias)
