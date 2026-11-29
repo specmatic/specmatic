@@ -14,7 +14,7 @@ A document containing WSDL declarations for a target namespace. Multiple documen
 The combination of a declaration's kind, target namespace URI and local name. A message and a binding with the same namespace and local name have different identities.
 
 **Inline simple type**:
-A simple type defined directly inside an element declaration. It applies to that element and has no reusable schema type name.
+An anonymous simple type defined at its point of use, such as inside an element declaration or as a member of a **Simple type union**. It has no reusable schema type name.
 _Avoid_: Inline complex type
 
 **Named simple type**:
@@ -24,6 +24,12 @@ _Avoid_: Element name
 **Simple type union**:
 A simple type whose value is accepted by at least one of its member types.
 _Avoid_: XML choice group
+
+**Union member**:
+A simple type accepted as an alternative by a **Simple type union**, either referenced by its schema type name or declared as an **Inline simple type**. A union's own name does not give its anonymous members schema type names.
+
+**Simple type restriction**:
+A simple type derived by narrowing the values allowed by a base simple type. Constraints inside the restriction describe its allowed values; they are not separate union members.
 
 **Simple type list**:
 A simple type whose value is a whitespace-separated sequence of items, each accepted by its item type. An empty sequence is permitted unless constrained.
