@@ -72,8 +72,8 @@ sealed interface KeyStoreConfiguration {
                 val node = p.codec.readTree<ObjectNode>(p)
                 val fileNode = node.get("file")
                 val dirNode = node.get("directory")
-                val password = node.get("password")?.asText()
-                val alias = node.get("alias")?.asText()
+                val password = node.get("password")?.takeUnless { it.isNull }?.asText()
+                val alias = node.get("alias")?.takeUnless { it.isNull }?.asText()
 
                 val hasFile = fileNode != null && !fileNode.isNull
                 val hasDirectory = dirNode != null && !dirNode.isNull
