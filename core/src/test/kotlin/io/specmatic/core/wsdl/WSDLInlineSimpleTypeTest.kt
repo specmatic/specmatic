@@ -4,6 +4,7 @@ import io.specmatic.core.CONTENT_TYPE
 import io.specmatic.core.Feature
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.HttpResponse
+import io.specmatic.core.Scenario
 import io.specmatic.core.parseContractFileToFeature
 import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.value.StringValue
@@ -11,10 +12,12 @@ import io.specmatic.stub.HttpStub
 import io.specmatic.test.TestExecutor
 import io.specmatic.testPort
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.w3c.dom.Element
@@ -142,6 +145,55 @@ class WSDLInlineSimpleTypeTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource("xs:int,2.0", "xs:positiveInteger,0", "xs:float,INF", "xs:float,1e40", "xs:double,NaN", "tns:DecimalBase,3")
+    fun `invalid declared members fail WSDL loading even with another valid member`(base: String, value: String) {
+        val definition = """<xs:simpleType><xs:restriction base="$base">
+            <xs:enumeration value="01"/><xs:enumeration value="$value"/>
+        </xs:restriction></xs:simpleType>"""
+        val failure = assertThrows<ContractException> {
+            load(schema(declaration("Request", Placement.GLOBAL, definition), control("Response")))
+        }
+        assertThat(failure.report()).contains("Invalid XSD enumeration member '$value'", base, "Request")
+    }
+
+    @Test
+    fun `numeric enum contract test variants use first spelling for each distinct value`() {
+        val definition = """<xs:simpleType><xs:restriction base="xs:decimal">
+            <xs:enumeration value="1.00"/><xs:enumeration value="01"/><xs:enumeration value="2"/>
+        </xs:restriction></xs:simpleType>"""
+        val feature = load(schema(declaration("Request", Placement.GLOBAL, definition), control("Response")))
+        val generatedBodies = mutableListOf<String>()
+        val executor = object : TestExecutor {
+            override fun execute(request: HttpRequest): HttpResponse {
+                generatedBodies.add(request.body.toStringLiteral())
+                return provider(soap("Response", Placement.GLOBAL, "OK")).execute(request)
+            }
+        }
+        val result = feature.executeTests(executor)
+        assertThat(result.success()).withFailMessage(result.report()).isTrue()
+        assertThat(generatedBodies).hasSize(2)
+        assertThat(generatedBodies.count { it.contains(">1.00<") }).isEqualTo(1)
+        assertThat(generatedBodies.count { it.contains(">2<") }).isEqualTo(1)
+    }
+
+    @Test
+    fun `SOAP response compatibility compares same-base numeric enums by value`() {
+        fun scenario(type: String, vararg values: String): Scenario {
+            val literals = values.joinToString("") { """<xs:enumeration value="$it"/>""" }
+            val definition = """<xs:simpleType><xs:restriction base="xs:$type">$literals</xs:restriction></xs:simpleType>"""
+            return load(schema(control("Request"), declaration("Response", Placement.GLOBAL, definition))).scenarios.single()
+        }
+
+        val wider = scenario("decimal", "1.00", "2")
+        val narrower = scenario("decimal", "01")
+        val integer = scenario("int", "01")
+        assertThat(wider.httpResponsePattern.encompasses(narrower.httpResponsePattern, wider.resolver, narrower.resolver).isSuccess()).isTrue()
+        assertThat(narrower.httpResponsePattern.encompasses(wider.httpResponsePattern, narrower.resolver, wider.resolver).isSuccess()).isFalse()
+        val crossBase = narrower.httpResponsePattern.encompasses(integer.httpResponsePattern, narrower.resolver, integer.resolver)
+        assertThat(crossBase.reportString()).contains("Compatibility could not be established", "xs:decimal", "xs:int")
+    }
+
     private fun load(schema: String): Feature {
         val file = directory.resolve("inline.wsdl").apply { writeText(wsdl(schema)) }
         return parseContractFileToFeature(file)
@@ -222,6 +274,46 @@ class WSDLInlineSimpleTypeTest {
             </xs:restriction></xs:simpleType>""",
             listOf("AUTO"), listOf("MANUAL", "TEST"),
         ),
+        INTEGER_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="xs:int">
+                <xs:enumeration value="1"/><xs:enumeration value="2"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("01", "2", "<![CDATA[01]]>"), listOf("1.0", "3", ""),
+        ),
+        DECIMAL_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="xs:decimal">
+                <xs:enumeration value="1.00"/><xs:enumeration value="01"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("01", "1.000"), listOf("1e0", "2"),
+        ),
+        FLOAT_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="xs:float">
+                <xs:enumeration value="16777216"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("16777217", "1.6777216e7"), listOf("16777218", "INF"),
+        ),
+        DOUBLE_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="xs:double">
+                <xs:enumeration value="16777216"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("16777216.0", "1.6777216e7"), listOf("16777217", "NaN"),
+        ),
+        NUMERIC_UNION_MEMBER(
+            """<xs:simpleType><xs:union memberTypes="xs:boolean">
+                <xs:simpleType><xs:restriction base="xs:decimal"><xs:enumeration value="2.00"/></xs:restriction></xs:simpleType>
+            </xs:union></xs:simpleType>""",
+            listOf("true", "02"), listOf("3", "2e0"),
+        ),
+        INHERITED_DECIMAL_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="tns:DecimalBase">
+                <xs:enumeration value="01"/>
+            </xs:restriction></xs:simpleType>""",
+            listOf("1.00"), listOf("2", "3"),
+        ),
+        INHERITED_DECIMAL_WITHOUT_NEW_ENUMERATION(
+            """<xs:simpleType><xs:restriction base="tns:DecimalBase"/></xs:simpleType>""",
+            listOf("01", "2"), listOf("3"),
+        ),
         TOKEN_ENUMERATION(
             """<xs:simpleType><xs:restriction base="xs:token">
                 <xs:enumeration value="AUTO MODE"/>
@@ -300,6 +392,9 @@ class WSDLInlineSimpleTypeTest {
                 </xs:restriction></xs:simpleType>
                 <xs:simpleType name="Mode"><xs:restriction base="xs:string">
                     <xs:enumeration value="AUTO"/><xs:enumeration value="MANUAL"/>
+                </xs:restriction></xs:simpleType>
+                <xs:simpleType name="DecimalBase"><xs:restriction base="xs:decimal">
+                    <xs:enumeration value="1.00"/><xs:enumeration value="2"/>
                 </xs:restriction></xs:simpleType>
                 $request
                 $response
