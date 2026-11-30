@@ -167,6 +167,8 @@ private data class ResolvedAtomicSimpleType(
 
     override fun xmlPattern(): Pattern = enumerationPattern ?: super.xmlPattern()
 
+    val supportsExactLength: Boolean get() = family == PrimitiveFamily.STRING && enumerationWhitespace != null
+
     private val enumerationWhitespace: XsdStringWhitespace? get() = when (primitiveName) {
         "string" -> XsdStringWhitespace.PRESERVE
         "normalizedString" -> XsdStringWhitespace.REPLACE
@@ -335,12 +337,13 @@ private fun XMLNode.baseTypeMetadataName(): FullyQualifiedName? {
 private fun XMLNode.baseTypeDerivationMethod(): WSDLTypeDerivationMethod? =
     WSDLTypeDerivationMethod.Restriction.takeIf { restrictionNode(this)?.attributes?.containsKey("base") == true }
 
-private fun restrictionFacets(element: XMLNode): StringRestrictions {
+private fun restrictionFacets(element: XMLNode, supportsExactLength: Boolean): StringRestrictions {
     val restrictionNode = restrictionNode(element) ?: return StringRestrictions()
 
+    val exactLength = if (supportsExactLength) restrictionNode.findNumericRestrictionValue("length") else null
     return StringRestrictions(
-        minLength = restrictionNode.findNumericRestrictionValue("minLength"),
-        maxLength = restrictionNode.findNumericRestrictionValue("maxLength"),
+        minLength = listOfNotNull(exactLength, restrictionNode.findNumericRestrictionValue("minLength")).maxOrNull(),
+        maxLength = listOfNotNull(exactLength, restrictionNode.findNumericRestrictionValue("maxLength")).minOrNull(),
         regex = restrictionNode.findRestrictionPattern(),
         enumerationPatternGroups = restrictionNode.childNodes.filterIsInstance<XMLNode>()
             .filter { it.name == "pattern" }.map { it.getAttributeValue("value") }
@@ -490,7 +493,8 @@ private fun resolveSimpleType(element: XMLNode, wsdl: WSDL, visited: Set<SimpleT
         }
     }
 
-    val resolved = resolvedBase.withRestrictions(restrictionFacets(element))
+    val supportsExactLength = resolvedBase is ResolvedAtomicSimpleType && resolvedBase.supportsExactLength
+    val resolved = resolvedBase.withRestrictions(restrictionFacets(element, supportsExactLength))
     if (resolved is ResolvedAtomicSimpleType && resolved.restrictions.enumeration != null) {
         try {
             resolved.xmlPattern()

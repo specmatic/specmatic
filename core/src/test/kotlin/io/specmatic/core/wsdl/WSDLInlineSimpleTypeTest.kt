@@ -208,6 +208,14 @@ class WSDLInlineSimpleTypeTest {
             </xs:simpleType></xs:union></xs:simpleType>""",
             listOf("true", "AB"), listOf("abc", "123"),
         ),
+        EXACT_LENGTH(
+            """<xs:simpleType><xs:restriction base="tns:CodeBase"><xs:length value="3"/></xs:restriction></xs:simpleType>""",
+            listOf("ABC"), listOf("AB", "ABCD"),
+        ),
+        ZERO_LENGTH(
+            """<xs:simpleType><xs:restriction base="xs:string"><xs:length value="0"/></xs:restriction></xs:simpleType>""",
+            listOf(""), listOf("A"),
+        ),
         ENUMERATION(
             """<xs:simpleType><xs:restriction base="tns:Mode">
                 <xs:maxLength value="4"/>
