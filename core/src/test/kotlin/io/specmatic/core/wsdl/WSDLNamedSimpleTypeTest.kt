@@ -269,6 +269,14 @@ class WSDLNamedSimpleTypeTest {
             </xs:simpleType></xs:union>""",
             listOf("true", "AB"), listOf("abc", "!"),
         ),
+        EXACT_LENGTH(
+            """<xs:restriction base="xs:string"><xs:length value="3"/></xs:restriction>""",
+            listOf("ABC"), listOf("AB", "ABCD"),
+        ),
+        EXACT_LENGTH_ENUMERATION(
+            """<xs:restriction base="tns:Mode"><xs:length value="4"/></xs:restriction>""",
+            listOf("AUTO"), listOf("MANUAL", "TEST"),
+        ),
         ENUMERATION(
             """<xs:restriction base="tns:Mode"><xs:maxLength value="4"/></xs:restriction>""",
             listOf("AUTO"), listOf("MANUAL", "TEST"),

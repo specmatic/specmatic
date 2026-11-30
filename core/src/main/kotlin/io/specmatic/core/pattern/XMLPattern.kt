@@ -874,9 +874,13 @@ data class XMLPattern(
         attributes.filterNot { it.key.lowercase().startsWith("xmlns:") }
 
     private fun expectingEmpty(sampleData: XMLNode, type: Pattern, resolver: Resolver): Boolean {
+        if (sampleData.childNodes.isNotEmpty() || pattern.nodes.size != 1) return false
+
+        val empty = StringValue("")
         val resolvedPatternSet = type.patternSet(resolver).map { resolvedHop(it, resolver) }
-        return sampleData.childNodes.isEmpty() && pattern.nodes.size == 1 && (EmptyStringPattern in resolvedPatternSet || StringPattern() in resolvedPatternSet ||
-            ((type is XMLListPattern || type is XMLStringEnumerationPattern) && type.matches(StringValue(""), resolver).isSuccess()))
+        return EmptyStringPattern in resolvedPatternSet ||
+            resolvedPatternSet.any { it is StringPattern && it.matches(empty, resolver).isSuccess() } ||
+            ((type is XMLListPattern || type is XMLStringEnumerationPattern) && type.matches(empty, resolver).isSuccess())
     }
 
     override fun listOf(valueList: List<Value>, resolver: Resolver): Value {
