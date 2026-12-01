@@ -19,7 +19,9 @@ data class XMLUnionPattern(
     override val typeName: String = schemaTypeName?.let { "XSD union '$it'" } ?: "XSD union"
 
     override fun matches(sampleData: List<Value>, resolver: Resolver): ConsumeResult<Value, Value> {
-        if (sampleData.none { it is CDATAValue } || sampleData.any { it !is StringValue && it !is CDATAValue }) {
+        val isTextWithCdata = sampleData.any { it is CDATAValue } &&
+            sampleData.all { it is StringValue || it is CDATAValue }
+        if (!isTextWithCdata) {
             return super<Pattern>.matches(sampleData, resolver)
         }
 

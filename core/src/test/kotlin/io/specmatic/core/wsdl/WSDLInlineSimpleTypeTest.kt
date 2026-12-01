@@ -341,7 +341,7 @@ class WSDLInlineSimpleTypeTest {
             """<xs:simpleType><xs:union memberTypes="xs:boolean">
                 <xs:simpleType><xs:restriction base="xs:decimal"><xs:enumeration value="2.00"/></xs:restriction></xs:simpleType>
             </xs:union></xs:simpleType>""",
-            listOf("true", "02", "<![CDATA[02]]>"), listOf("3", "2e0"),
+            listOf("true", "02", "<![CDATA[02]]>", "0<![CDATA[2]]>"), listOf("3", "2e0"),
         ),
         INHERITED_DECIMAL_ENUMERATION(
             """<xs:simpleType><xs:restriction base="tns:DecimalBase">
