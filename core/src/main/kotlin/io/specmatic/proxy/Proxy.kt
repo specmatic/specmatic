@@ -11,7 +11,6 @@ import io.specmatic.core.filters.ExpressionStandardizer
 import io.specmatic.core.filters.HttpRequestFilterContext
 import io.specmatic.core.filters.HttpResponseFilterContext
 import io.specmatic.core.log.logger
-import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.route.modules.HealthCheckModule.Companion.configureHealthCheckModule
 import io.specmatic.core.route.modules.HealthCheckModule.Companion.isHealthCheckRequest
 import io.specmatic.core.utilities.exceptionCauseMessage
@@ -91,23 +90,16 @@ class Proxy(
 
     private val loadedSpecmaticConfig = specmaticConfigSource.load()
     private val specmaticConfigInstance: SpecmaticConfig = loadedSpecmaticConfig.config
-    private val proxyTls = when (tls) {
-        is ProxyTlsSource.Explicit -> tls.config
-        is ProxyTlsSource.FromConfig -> specmaticConfigInstance.resolveProxyTls(baseURL)
+    private val preparedTls = when (tls) {
+        is ProxyTlsSource.Explicit -> tls.prepare()
+        is ProxyTlsSource.FromConfig -> specmaticConfigInstance.resolveProxyTls(baseURL).prepare(tls.override)
+        is ProxyTlsSource.Prepared -> tls
     }
     private val targetOrigin = ProxyTargetOrigin.from(baseURL)
-    private val clientKeyData = proxyTls.clientCert?.loadKeyData()
-    private val serverKeyData = (tls as? ProxyTlsSource.FromConfig)?.override
-        ?: proxyTls.cert?.toKeyData(aliasSuffix = "proxy")
-    private val incomingMtlsContext = if (proxyTls.cert?.isMtlsEnabled() == true) {
-        if (serverKeyData == null) {
-            throw ContractException("Incoming proxy mTLS requires HTTPS server key material")
-        }
-        incomingMtlsContextBuilder(serverKeyData).build()
-    } else {
-        null
-    }
-    val listenerScheme: String = if (serverKeyData == null) "http" else "https"
+    private val clientKeyData = preparedTls.clientKeyData
+    private val serverKeyData = preparedTls.serverKeyData
+    private val incomingMtlsContext = preparedTls.incomingMtlsContext
+    val listenerScheme: String = preparedTls.listenerScheme
 
     private val isRecordingEnabled = specmaticConfigInstance.isProxyRecordEnabled() ?: true
     private val prettyPrint = specmaticConfigInstance.getPrettyPrint()
