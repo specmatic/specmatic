@@ -31,6 +31,9 @@ A simple type accepted as an alternative by a **Simple type union**, either refe
 **Simple type restriction**:
 A simple type derived by narrowing the values allowed by a base simple type. Constraints inside the restriction describe its allowed values; they are not separate union members.
 
+**Numeric enumeration**:
+A **Simple type restriction** that allows a finite set of numeric values. Different XML spellings can represent the same member when the base type accepts both spellings.
+
 **Simple type list**:
 A simple type whose value is a whitespace-separated sequence of items, each accepted by its item type. An empty sequence is permitted unless constrained.
 _Avoid_: Repeated XML elements

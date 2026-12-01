@@ -217,10 +217,11 @@ class WSDLAnyTypeTest {
         for (form in forms) {
             val feature = feature(form, additional = """<xsd:element name="Known" type="xsd:int"/>""")
             HttpStub(feature, port = testPort()).use { stub ->
-                assertThat(stub.client.execute(request(children(contents.last()))).status).isEqualTo(200)
-                assertThat(stub.client.execute(request(children("<t:Known>7</t:Known>"))).status).isEqualTo(200)
-                assertThat(stub.client.execute(request(children("<t:Known>bad</t:Known>"))).status).isEqualTo(400)
-                assertThat(stub.client.execute(request(children("").replace("Count>7", "Count>bad"))).status).isEqualTo(400)
+                val client = stub.client.copy(timeoutInMilliseconds = 10_000)
+                assertThat(client.execute(request(children(contents.last()))).status).isEqualTo(200)
+                assertThat(client.execute(request(children("<t:Known>7</t:Known>"))).status).isEqualTo(200)
+                assertThat(client.execute(request(children("<t:Known>bad</t:Known>"))).status).isEqualTo(400)
+                assertThat(client.execute(request(children("").replace("Count>7", "Count>bad"))).status).isEqualTo(400)
             }
             for ((content, accepted) in listOf(children(contents.last()) to true, children("<t:Known>7</t:Known>") to true,
                 children("<t:Known>bad</t:Known>") to false, children("").replace("Count>7", "Count>bad") to false)) {

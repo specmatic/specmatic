@@ -132,26 +132,37 @@ class WSDLNamedSimpleTypeTest {
 
     @ParameterizedTest
     @CsvSource("union,attribute", "list,attribute", "union,simpleContent", "list,simpleContent",
-        "enum,attribute", "enum,simpleContent")
+        "enum,attribute", "enum,simpleContent", "decimal,attribute", "decimal,simpleContent", "decimal,referencedAttribute")
     fun `named simple types retain validation in attributes and simple content`(kind: String, carrier: String) {
         val definition = when (kind) {
             "union" -> UNION
             "enum" -> Kind.ENUMERATION.definition
+            "decimal" -> """<xs:restriction base="xs:decimal"><xs:enumeration value="1.00"/></xs:restriction>"""
             else -> """<xs:list itemType="tns:Code"/>"""
         }
         val document = schema(definition).let { source ->
             listOf("Request", "Response").fold(source) { xml, name ->
-                val content = if (carrier == "attribute") """<xs:attribute name="code" type="tns:Values" use="required"/>"""
-                    else """<xs:simpleContent><xs:extension base="tns:Values"/></xs:simpleContent>"""
+                val content = when (carrier) {
+                    "attribute" -> """<xs:attribute name="code" type="tns:Values" use="required"/>"""
+                    "referencedAttribute" -> """<xs:attribute ref="tns:code" use="required"/>"""
+                    else -> """<xs:simpleContent><xs:extension base="tns:Values"/></xs:simpleContent>"""
+                }
                 xml.replace(declaration(name, false), """<xs:element name="$name"><xs:complexType>$content</xs:complexType></xs:element>""")
             }
         }
-        val feature = parseContractFileToFeature(directory.resolve("consumer.wsdl").apply { writeText(wsdl(document)) })
-        fun payload(name: String, value: String) = if (carrier == "attribute")
-            soap(name, "").replace("<t:$name>", """<t:$name code="$value">""") else soap(name, value)
+        val schema = if (carrier == "referencedAttribute")
+            document.replace("</xs:schema>", """<xs:attribute name="code" type="tns:Values"/></xs:schema>""")
+        else document
+        val feature = parseContractFileToFeature(directory.resolve("consumer.wsdl").apply { writeText(wsdl(schema)) })
+        fun payload(name: String, value: String) = when (carrier) {
+            "attribute" -> soap(name, "").replace("<t:$name>", """<t:$name code="$value">""")
+            "referencedAttribute" -> soap(name, "").replace("<t:$name>", """<t:$name t:code="$value">""")
+            else -> soap(name, value)
+        }
         val valid = when (kind) {
             "union" -> listOf("true", "AB")
             "enum" -> listOf("AUTO")
+            "decimal" -> listOf("01", "1.0")
             else -> listOf("BA AA", "")
         }
         HttpStub(feature, port = testPort()).use { stub ->
@@ -272,6 +283,10 @@ class WSDLNamedSimpleTypeTest {
         EXACT_LENGTH(
             """<xs:restriction base="xs:string"><xs:length value="3"/></xs:restriction>""",
             listOf("ABC"), listOf("AB", "ABCD"),
+        ),
+        NUMERIC_ENUMERATION(
+            """<xs:restriction base="xs:decimal"><xs:enumeration value="1.00"/></xs:restriction>""",
+            listOf("01", "1.000"), listOf("2", "1e0"),
         ),
         EXACT_LENGTH_ENUMERATION(
             """<xs:restriction base="tns:Mode"><xs:length value="4"/></xs:restriction>""",

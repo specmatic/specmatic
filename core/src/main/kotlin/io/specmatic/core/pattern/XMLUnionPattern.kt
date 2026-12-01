@@ -4,6 +4,7 @@ import io.specmatic.core.Resolver
 import io.specmatic.core.Result
 import io.specmatic.core.pattern.fold.PatternVisitor
 import io.specmatic.core.pattern.fold.ScalarPatternCase
+import io.specmatic.core.value.CDATAValue
 import io.specmatic.core.value.Value
 import io.specmatic.core.value.StringValue
 
@@ -16,6 +17,21 @@ data class XMLUnionPattern(
         visitor.scalar(ScalarPatternCase(pattern = this, context = context))
 
     override val typeName: String = schemaTypeName?.let { "XSD union '$it'" } ?: "XSD union"
+
+    override fun matches(sampleData: List<Value>, resolver: Resolver): ConsumeResult<Value, Value> {
+        val isTextWithCdata = sampleData.any { it is CDATAValue } &&
+            sampleData.all { it is StringValue || it is CDATAValue }
+        if (!isTextWithCdata) {
+            return super<Pattern>.matches(sampleData, resolver)
+        }
+
+        val text = sampleData.joinToString("") { it.toStringLiteral() }
+        return try {
+            ConsumeResult(matches(parse(text, resolver), resolver), emptyList())
+        } catch (e: ContractException) {
+            ConsumeResult(e.failure(), sampleData)
+        }
+    }
 
     override fun parse(value: String, resolver: Resolver): Value {
         val failures = members.mapIndexed { index, member ->

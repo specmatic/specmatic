@@ -5,12 +5,15 @@ import io.specmatic.core.log.logger
 import io.specmatic.core.pattern.XMLListPattern
 import io.specmatic.core.pattern.XMLUnionPattern
 import io.specmatic.core.pattern.parsedPattern
+import io.specmatic.core.pattern.resolvedHop
 import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.pattern.Pattern
 import io.specmatic.core.pattern.RegexMatchMode
 import io.specmatic.core.pattern.StringPattern
 import io.specmatic.core.pattern.XsdStringWhitespace
 import io.specmatic.core.pattern.EnumPattern
+import io.specmatic.core.pattern.NumberPattern
+import io.specmatic.core.pattern.XMLNumericEnumerationPattern
 import io.specmatic.core.pattern.XMLStringEnumerationPattern
 import io.specmatic.core.pattern.WSDLTypeDerivationMethod
 import io.specmatic.core.pattern.XMLPattern
@@ -147,7 +150,8 @@ private data class ResolvedCompositeSimpleType(private val name: FullyQualifiedN
 private data class ResolvedAtomicSimpleType(
     val primitiveName: String,
     val family: PrimitiveFamily,
-    val restrictions: StringRestrictions = StringRestrictions()
+    val restrictions: StringRestrictions = StringRestrictions(),
+    val numericEnumeration: XMLNumericEnumerationPattern? = null,
 ) : ResolvedSimpleType {
     override fun withRestrictions(narrower: StringRestrictions): ResolvedSimpleType {
         return when {
@@ -163,9 +167,18 @@ private data class ResolvedAtomicSimpleType(
         }
     }
 
-    override fun pattern(): Pattern = enumerationPattern ?: parsedPattern(value().string)
+    fun withNumericEnumeration(literals: Set<String>, declaredBase: String): ResolvedAtomicSimpleType =
+        copy(numericEnumeration = XMLNumericEnumerationPattern.from(
+            baseType = primitiveName,
+            declaredBase = declaredBase,
+            literals = literals,
+            constraints = resolvedHop(parsedPattern(value().string), Resolver()) as NumberPattern,
+            inherited = numericEnumeration,
+        ))
 
-    override fun xmlPattern(): Pattern = enumerationPattern ?: super.xmlPattern()
+    override fun pattern(): Pattern = numericEnumeration ?: enumerationPattern ?: parsedPattern(value().string)
+
+    override fun xmlPattern(): Pattern = numericEnumeration ?: enumerationPattern ?: super.xmlPattern()
 
     val supportsExactLength: Boolean get() = family == PrimitiveFamily.STRING && enumerationWhitespace != null
 
@@ -177,6 +190,12 @@ private data class ResolvedAtomicSimpleType(
     }
 
     private val enumerationPattern: Pattern? by lazy { buildEnumerationPattern() }
+
+    fun validateStringEnumeration() {
+        if (restrictions.enumeration != null) {
+            xmlPattern()
+        }
+    }
 
     private fun buildEnumerationPattern(): Pattern? {
         val whitespace = enumerationWhitespace
@@ -229,7 +248,7 @@ fun createSimpleTypeInfo(
         resolvedType.xmlPattern()
     }
     val valueNode = when (valuePattern) {
-        is XMLStringEnumerationPattern -> null
+        is XMLStringEnumerationPattern, is XMLNumericEnumerationPattern -> null
         is XMLUnionPattern -> null
         else -> resolvedType.value()
     }
@@ -494,16 +513,23 @@ private fun resolveSimpleType(element: XMLNode, wsdl: WSDL, visited: Set<SimpleT
     }
 
     val supportsExactLength = resolvedBase is ResolvedAtomicSimpleType && resolvedBase.supportsExactLength
-    val resolved = resolvedBase.withRestrictions(restrictionFacets(element, supportsExactLength))
-    if (resolved is ResolvedAtomicSimpleType && resolved.restrictions.enumeration != null) {
-        try {
-            resolved.xmlPattern()
-        } catch (e: Exception) {
-            if (e !is ContractException && e !is IllegalArgumentException) throw e
-            throw ContractException("Invalid XSD enumeration on ${element.oneLineDescription}.", exceptionCause = e)
+    val facets = restrictionFacets(element, supportsExactLength)
+    try {
+        val literals = facets.enumeration
+        if (resolvedBase is ResolvedAtomicSimpleType && resolvedBase.family == PrimitiveFamily.NUMBER &&
+            resolvedBase.primitiveName != "numeric" && literals != null
+        ) {
+            return resolvedBase.withNumericEnumeration(literals, base.qName)
         }
+
+        val resolved = resolvedBase.withRestrictions(facets)
+        (resolved as? ResolvedAtomicSimpleType)?.validateStringEnumeration()
+        return resolved
+    } catch (e: Exception) {
+        if (facets.enumeration == null && (resolvedBase as? ResolvedAtomicSimpleType)?.restrictions?.enumeration == null) throw e
+        if (e !is ContractException && e !is IllegalArgumentException) throw e
+        throw ContractException("Invalid XSD enumeration on ${element.oneLineDescription}.", exceptionCause = e)
     }
-    return resolved
 }
 
 private fun resolveComplexSimpleContentBase(
