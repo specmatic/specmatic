@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.io.File
 import java.io.IOException
+import java.security.KeyStore
 
 class SpecmaticProxyMtlsTest {
     @TempDir
@@ -32,24 +33,27 @@ class SpecmaticProxyMtlsTest {
 
     @ParameterizedTest
     @CsvSource(
-        "false,false,false", "true,false,false", "false,true,false", "true,true,false",
-        "false,false,true", "true,false,true", "false,true,true", "true,true,true",
+        "false,false,false,jks", "true,false,false,jks", "false,true,false,jks", "true,true,false,jks",
+        "false,false,true,jks", "true,false,true,jks", "false,true,true,jks", "true,true,true,jks",
+        "false,true,false,p12", "true,true,false,p12",
+        "false,true,false,pfx", "true,true,false,pfx",
     )
     fun `records over independent incoming and outgoing TLS connections`(
         incomingMtls: Boolean,
         outgoingMtls: Boolean,
         explicitTls: Boolean,
+        extension: String,
     ) {
         val targetPort = testPort()
         val recorderPort = testPort(1)
         val target = "https://localhost:$targetPort"
         val scheme = if (!explicitTls || incomingMtls) "https" else "http"
         val recorder = "$scheme://localhost:$recorderPort"
-        identity("recorder")
+        identity("recorder", extension)
         val caller = if (incomingMtls) identity("caller") else null
         val clientCert = if (outgoingMtls) {
-            identity("upstream-client")
-            clientCertConfig("upstream-client")
+            identity("upstream-client", extension)
+            clientCertConfig("upstream-client", extension)
         } else if (explicitTls) {
             clientCertConfig("unused-yaml-alias")
         } else {
@@ -63,7 +67,7 @@ class SpecmaticProxyMtlsTest {
                     mtlsEnabled: $incomingMtls
                     keyStorePassword: fixture-password
                     keyStore:
-                      file: recorder.jks
+                      file: recorder.$extension
                       alias: recorder
                       password: fixture-password
         """.trimIndent() + clientCert)
@@ -256,10 +260,10 @@ class SpecmaticProxyMtlsTest {
         specmaticConfigSource = configSource,
     )
 
-    private fun clientCertConfig(alias: String): String = "\n" + """
+    private fun clientCertConfig(alias: String, extension: String = "jks"): String = "\n" + """
         clientCert:
           keyStore:
-            file: upstream-client.jks
+            file: upstream-client.$extension
             alias: $alias
             password: fixture-password
           keyStorePassword: fixture-password
@@ -270,9 +274,17 @@ class SpecmaticProxyMtlsTest {
         return SpecmaticConfigSource.fromConfigFile(configFile.path)
     }
 
-    private fun identity(name: String): KeyData {
+    private fun identity(name: String, extension: String = "jks"): KeyData {
         val password = "fixture-password"
         val store = generateCertificate(tempDir.resolve("$name.jks"), jksPassword = password, keyAlias = name, keyPassword = password)
+        if (extension != "jks") {
+            val passwordChars = password.toCharArray()
+            val pkcs12 = KeyStore.getInstance("PKCS12").apply {
+                load(null, null)
+                setKeyEntry(name, store.getKey(name, passwordChars), passwordChars, store.getCertificateChain(name))
+            }
+            tempDir.resolve("$name.$extension").outputStream().use { pkcs12.store(it, passwordChars) }
+        }
         return KeyData(store, password, name, password)
     }
 
