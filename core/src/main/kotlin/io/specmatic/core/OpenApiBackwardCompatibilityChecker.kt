@@ -4,11 +4,8 @@ import io.ktor.http.ContentType
 import io.specmatic.core.log.logger
 import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.pattern.IgnoreUnexpectedKeys
-import io.specmatic.core.pattern.XMLPattern
-import io.specmatic.core.pattern.resolvedHop
 import io.specmatic.core.pattern.toFailure
 import io.specmatic.core.utilities.ResponseMediaTypeMatcher
-import io.specmatic.reporter.model.SpecType
 import java.io.File
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -119,35 +116,19 @@ class OpenApiBackwardCompatibilityChecker(
             return listOf(newRecord(variationFromOldScenario, result, changeStatusFor))
         }
 
-        val candidate = identifierMatches.first()
         // This is a performance optimization: If Path + Method + RequestContentType has many scenarios,
         // then the request schemas will be the same across so we only evaluate the first time
-        val matchResult = candidate.matches(
+        val matchResult = identifierMatches.first().matches(
             httpRequest = request,
             unexpectedKeyCheck = IgnoreUnexpectedKeys,
             mismatchMessages = NewAndOldSpecificationRequestMismatches,
         )
-        val enumBaseMismatch = if (matchResult.isSuccess())
-            wsdlRequestEnumerationBaseMismatch(variationFromOldScenario, candidate)
-        else null
 
         // This is a performance optimization: As there can be multiple scenarios with responseCode and contentTypes,
         // we can associate first result with remaining avoiding re-valuation as they will share the same request schema as per OAS
         return identifierMatches.map { newScenario ->
-            newRecord(newScenario, enumBaseMismatch ?: matchResult, changeStatusFor)
+            newRecord(newScenario, matchResult, changeStatusFor)
         }
-    }
-
-    private fun wsdlRequestEnumerationBaseMismatch(oldScenario: Scenario, newScenario: Scenario): Result? {
-        if (oldScenario.specType != SpecType.WSDL || newScenario.specType != SpecType.WSDL) return null
-        val oldBody = resolvedHop(oldScenario.httpRequestPattern.body, oldScenario.resolver)
-        val newBody = resolvedHop(newScenario.httpRequestPattern.body, newScenario.resolver)
-        if (oldBody !is XMLPattern || newBody !is XMLPattern) return null
-
-        val comparison = newBody.encompasses(oldBody, newScenario.resolver, oldScenario.resolver)
-        return if (comparison is Result.Failure && comparison.hasReason(FailureReason.NumericEnumerationBaseMismatch))
-            comparison.breadCrumb("REQUEST.BODY")
-        else null
     }
 
     private fun validateResponseCompatibility(requestFamily: RequestFamily, requestResults: List<OpenApiBackwardCompatibilityCheckRecord>, changeStatusFor: (Scenario) -> ChangeStatus): List<OpenApiBackwardCompatibilityCheckRecord> {

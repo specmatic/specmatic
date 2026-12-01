@@ -1678,9 +1678,7 @@ data class XMLPattern(
                         if (unmatched.size == consumeResult.remainder.size) {
                             val failure = encompassResult(
                                 thisOne,
-                                unmatched.firstOrNull() ?: return@runningFold ConsumeResult(
-                                    Failure("Expected ${thisOne.typeName} in the other XML pattern"), unmatched
-                                ),
+                                unmatched.first(),
                                 thisResolver,
                                 otherResolver,
                                 typeStack

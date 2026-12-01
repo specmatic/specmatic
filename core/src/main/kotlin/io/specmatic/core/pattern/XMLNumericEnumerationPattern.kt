@@ -1,6 +1,5 @@
 package io.specmatic.core.pattern
 
-import io.specmatic.core.FailureReason
 import io.specmatic.core.Resolver
 import io.specmatic.core.Result
 import io.specmatic.core.constraintMismatchResult
@@ -111,7 +110,6 @@ internal data class XMLNumericEnumerationPattern private constructor(
             baseType != other.baseType -> Result.Failure(
                 "Compatibility could not be established between $typeName and ${other.typeName}. " +
                     "Numeric enumeration compatibility requires the same XSD base type.",
-                failureReason = FailureReason.NumericEnumerationBaseMismatch,
             )
             members.keys.containsAll(other.members.keys) -> Result.Success()
             else -> Result.Failure("Expected an enumeration within ${members.values.joinToString()}, actual was ${other.members.values.joinToString()}")

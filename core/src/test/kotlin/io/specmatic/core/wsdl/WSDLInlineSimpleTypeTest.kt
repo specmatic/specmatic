@@ -213,28 +213,19 @@ class WSDLInlineSimpleTypeTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Placement::class)
-    fun `backward compatibility reports different request enumeration bases even when the generated value matches`(placement: Placement) {
-        val older = load(schema(declaration("Request", placement, numericRestriction("int", "1")), control("Response")))
-        val newer = load(schema(declaration("Request", placement, numericRestriction("positiveInteger", "1")), control("Response")))
+    @CsvSource("int,1,positiveInteger,true", "decimal,1.0,int,false")
+    fun `request compatibility matches the declared spelling against the new contract`(
+        oldBase: String,
+        oldSpelling: String,
+        newBase: String,
+        compatible: Boolean,
+    ) {
+        fun contract(base: String, member: String): Feature =
+            load(schema(declaration("Request", Placement.NESTED, numericRestriction(base, member)), control("Response")))
 
-        val results = backwardCompatibilityRecords(older, newer).first
-        assertThat(results.success()).isFalse()
-        assertThat(results.report()).contains("REQUEST.BODY", "xs:int", "xs:positiveInteger", "requires the same XSD base type")
-    }
-
-    @Test
-    fun `backward compatibility reports cross-base request enums inside a union`() {
-        fun contract(base: String): Feature {
-            val union = """<xs:simpleType><xs:union memberTypes="xs:boolean">
-                ${numericRestriction(base, "2")}
-            </xs:union></xs:simpleType>"""
-            return load(schema(declaration("Request", Placement.NESTED, union), control("Response")))
-        }
-
-        val results = backwardCompatibilityRecords(contract("int"), contract("positiveInteger")).first
-        assertThat(results.success()).isFalse()
-        assertThat(results.report()).contains("REQUEST.BODY", "xs:int", "xs:positiveInteger", "requires the same XSD base type")
+        val results = backwardCompatibilityRecords(contract(oldBase, oldSpelling), contract(newBase, "1")).first
+        assertThat(results.success()).withFailMessage(results.report()).isEqualTo(compatible)
+        if (!compatible) assertThat(results.report()).contains("REQUEST.BODY", "1.0", "xs:int")
     }
 
     private fun numericRestriction(base: String, vararg members: String): String {

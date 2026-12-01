@@ -1,7 +1,6 @@
 package io.specmatic.core.pattern
 
 import io.specmatic.core.matchers.MatcherEngine
-import io.specmatic.core.FailureReason
 import io.specmatic.core.Resolver
 import io.specmatic.core.Result
 import io.specmatic.core.Substitution
@@ -66,24 +65,14 @@ interface Pattern {
         val myPatternSet = patternSet(thisResolver)
 
         val result = myPatternSet.map { myPattern ->
-            var firstFailure: Result.Failure? = null
-            var enumMismatch: Result.Failure? = null
-            for (otherPattern in otherPatterns) {
-                when (val result = biggerEncompassesSmaller(otherPattern, myPattern, thisResolver, otherResolver, typeStack)) {
-                    is Result.Success -> return@map result
-                    is Result.Failure -> {
-                        if (firstFailure == null) firstFailure = result
-                        if (enumMismatch == null && result.hasReason(FailureReason.NumericEnumerationBaseMismatch)) enumMismatch = result
-                    }
-                }
+            val encompassResult = otherPatterns.asSequence().map { otherPattern ->
+                biggerEncompassesSmaller(otherPattern, myPattern, thisResolver, otherResolver, typeStack)
             }
-            enumMismatch ?: firstFailure ?: Result.Failure("No matching patterns.")
+
+            encompassResult.find { it is Result.Success } ?: encompassResult.first()
         }
 
-        val failures = result.filterIsInstance<Result.Failure>()
-        return failures.firstOrNull { it.hasReason(FailureReason.NumericEnumerationBaseMismatch) }
-            ?: failures.firstOrNull()
-            ?: Result.Success()
+        return result.find { it is Result.Failure } ?: Result.Success()
     }
 
     fun listOf(valueList: List<Value>, resolver: Resolver): Value

@@ -433,7 +433,6 @@ enum class FailureReason(val fluffLevel: Int, val objectMatchOccurred: Boolean) 
     URLPathParamMismatchButSameStructure(1, false),
     URLPathParamMatchButConflict(2, false),
     SOAPActionMismatch(2, false),
-    NumericEnumerationBaseMismatch(0, false),
     DiscriminatorMismatch(0, true),
     FailedButDiscriminatorMatched(0, true),
     FailedButObjectTypeMatched(0, true),
