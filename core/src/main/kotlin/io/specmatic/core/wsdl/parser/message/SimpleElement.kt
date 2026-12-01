@@ -191,6 +191,12 @@ private data class ResolvedAtomicSimpleType(
 
     private val enumerationPattern: Pattern? by lazy { buildEnumerationPattern() }
 
+    fun validateStringEnumeration() {
+        if (restrictions.enumeration != null) {
+            xmlPattern()
+        }
+    }
+
     private fun buildEnumerationPattern(): Pattern? {
         val whitespace = enumerationWhitespace
         if (family == PrimitiveFamily.STRING && whitespace != null && restrictions.enumeration != null) {
@@ -516,11 +522,9 @@ private fun resolveSimpleType(element: XMLNode, wsdl: WSDL, visited: Set<SimpleT
             return resolvedBase.withNumericEnumeration(literals, base.qName)
         }
 
-        return resolvedBase.withRestrictions(facets).also { resolved ->
-            if (resolved is ResolvedAtomicSimpleType && resolved.restrictions.enumeration != null) {
-                resolved.xmlPattern()
-            }
-        }
+        val resolved = resolvedBase.withRestrictions(facets)
+        (resolved as? ResolvedAtomicSimpleType)?.validateStringEnumeration()
+        return resolved
     } catch (e: Exception) {
         if (facets.enumeration == null && (resolvedBase as? ResolvedAtomicSimpleType)?.restrictions?.enumeration == null) throw e
         if (e !is ContractException && e !is IllegalArgumentException) throw e
