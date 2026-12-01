@@ -280,6 +280,7 @@ paths:
         val feature = OpenApiSpecification.fromYAML(spec, "").toFeature()
 
         HttpStub(feature, port = testPort()).use { stub ->
+            val client = stub.client.copy(timeoutInMilliseconds = 10_000)
 
             val expectations = listOf(
                 ScenarioStub(
@@ -303,7 +304,7 @@ paths:
             )
 
             expectations.forEach { expectation ->
-                stub.client.execute(
+                client.execute(
                     HttpRequest("POST", "/_specmatic/expectations", body = expectation.toJSON())
                 ).let { response ->
                     assertThat(response.status).isEqualTo(200)
@@ -311,7 +312,7 @@ paths:
             }
 
             expectations.forEach { expectation ->
-                stub.client.execute(expectation.request).let { response ->
+                client.execute(expectation.request).let { response ->
                     assertThat(response.body.toStringLiteral()).isEqualTo(expectation.response.body.toStringLiteral())
                 }
             }
@@ -355,13 +356,14 @@ paths:
         val feature = OpenApiSpecification.fromYAML(spec, "").toFeature()
 
         HttpStub(feature, port = testPort()).use { stub ->
+            val client = stub.client.copy(timeoutInMilliseconds = 10_000)
 
             val invalidStub = ScenarioStub(
                 HttpRequest("POST", "/orders", body = parsedJSONArray("""[{"name": 10}]""")),
                 HttpResponse.ok("empty order")
             )
 
-            stub.client.execute(
+            client.execute(
                 HttpRequest("POST", "/_specmatic/expectations", body = invalidStub.toJSON())
             ).let { response ->
                 assertThat(response.status).isEqualTo(400)
