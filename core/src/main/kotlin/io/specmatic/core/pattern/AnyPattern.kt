@@ -430,7 +430,9 @@ data class AnyPattern(
     ): Result {
         val compatibleResult = otherPattern.fitsWithin(patternSet(thisResolver), otherResolver, thisResolver, typeStack)
 
-        return if(compatibleResult is Failure && allValuesAreScalar())
+        return if (compatibleResult is Failure && allValuesAreScalar() &&
+            !compatibleResult.hasReason(FailureReason.NumericEnumerationBaseMismatch)
+        )
             patternMismatchResult(this, otherPattern, thisResolver.mismatchMessages)
         else
             compatibleResult

@@ -5,6 +5,7 @@ import io.specmatic.core.Feature
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.HttpResponse
 import io.specmatic.core.Scenario
+import io.specmatic.core.backwardCompatibilityRecords
 import io.specmatic.core.parseContractFileToFeature
 import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.value.StringValue
@@ -146,15 +147,22 @@ class WSDLInlineSimpleTypeTest {
     }
 
     @ParameterizedTest
-    @CsvSource("xs:int,2.0", "xs:positiveInteger,0", "xs:float,INF", "xs:float,1e40", "xs:double,NaN", "tns:DecimalBase,3")
-    fun `invalid declared members fail WSDL loading even with another valid member`(base: String, value: String) {
+    @CsvSource(
+        "xs:int,2.0,is invalid for xs:int",
+        "xs:positiveInteger,0,number >= 1",
+        "xs:float,INF,is non-finite",
+        "xs:float,1e40,is non-finite",
+        "xs:double,NaN,is non-finite",
+        "tns:DecimalBase,3,outside the inherited enumeration",
+    )
+    fun `invalid declared members fail WSDL loading even with another valid member`(base: String, value: String, reason: String) {
         val definition = """<xs:simpleType><xs:restriction base="$base">
             <xs:enumeration value="01"/><xs:enumeration value="$value"/>
         </xs:restriction></xs:simpleType>"""
         val failure = assertThrows<ContractException> {
             load(schema(declaration("Request", Placement.GLOBAL, definition), control("Response")))
         }
-        assertThat(failure.report()).contains("Invalid XSD enumeration member '$value'", base, "Request")
+        assertThat(failure.report()).contains("Invalid XSD enumeration member '$value'", base, "Request", reason)
     }
 
     @Test
@@ -191,7 +199,47 @@ class WSDLInlineSimpleTypeTest {
         assertThat(wider.httpResponsePattern.encompasses(narrower.httpResponsePattern, wider.resolver, narrower.resolver).isSuccess()).isTrue()
         assertThat(narrower.httpResponsePattern.encompasses(wider.httpResponsePattern, narrower.resolver, wider.resolver).isSuccess()).isFalse()
         val crossBase = narrower.httpResponsePattern.encompasses(integer.httpResponsePattern, narrower.resolver, integer.resolver)
-        assertThat(crossBase.reportString()).contains("Compatibility could not be established", "xs:decimal", "xs:int")
+        assertThat(crossBase.reportString()).contains("Compatibility could not be established", "xs:decimal", "xs:int", "requires the same XSD base type")
+    }
+
+    @ParameterizedTest
+    @EnumSource(Placement::class)
+    fun `backward compatibility allows narrowing a numeric response to an enumeration`(placement: Placement) {
+        val older = load(schema(control("Request"), declaration("Response", placement, numericRestriction("decimal"))))
+        val newer = load(schema(control("Request"), declaration("Response", placement, numericRestriction("decimal", "1.00", "2"))))
+
+        val results = backwardCompatibilityRecords(older, newer).first
+        assertThat(results.success()).withFailMessage(results.report()).isTrue()
+    }
+
+    @ParameterizedTest
+    @EnumSource(Placement::class)
+    fun `backward compatibility reports different request enumeration bases even when the generated value matches`(placement: Placement) {
+        val older = load(schema(declaration("Request", placement, numericRestriction("int", "1")), control("Response")))
+        val newer = load(schema(declaration("Request", placement, numericRestriction("positiveInteger", "1")), control("Response")))
+
+        val results = backwardCompatibilityRecords(older, newer).first
+        assertThat(results.success()).isFalse()
+        assertThat(results.report()).contains("REQUEST.BODY", "xs:int", "xs:positiveInteger", "requires the same XSD base type")
+    }
+
+    @Test
+    fun `backward compatibility reports cross-base request enums inside a union`() {
+        fun contract(base: String): Feature {
+            val union = """<xs:simpleType><xs:union memberTypes="xs:boolean">
+                ${numericRestriction(base, "2")}
+            </xs:union></xs:simpleType>"""
+            return load(schema(declaration("Request", Placement.NESTED, union), control("Response")))
+        }
+
+        val results = backwardCompatibilityRecords(contract("int"), contract("positiveInteger")).first
+        assertThat(results.success()).isFalse()
+        assertThat(results.report()).contains("REQUEST.BODY", "xs:int", "xs:positiveInteger", "requires the same XSD base type")
+    }
+
+    private fun numericRestriction(base: String, vararg members: String): String {
+        val facets = members.joinToString("") { """<xs:enumeration value="$it"/>""" }
+        return """<xs:simpleType><xs:restriction base="xs:$base">$facets</xs:restriction></xs:simpleType>"""
     }
 
     private fun load(schema: String): Feature {
@@ -302,7 +350,7 @@ class WSDLInlineSimpleTypeTest {
             """<xs:simpleType><xs:union memberTypes="xs:boolean">
                 <xs:simpleType><xs:restriction base="xs:decimal"><xs:enumeration value="2.00"/></xs:restriction></xs:simpleType>
             </xs:union></xs:simpleType>""",
-            listOf("true", "02"), listOf("3", "2e0"),
+            listOf("true", "02", "<![CDATA[02]]>"), listOf("3", "2e0"),
         ),
         INHERITED_DECIMAL_ENUMERATION(
             """<xs:simpleType><xs:restriction base="tns:DecimalBase">

@@ -1,5 +1,6 @@
 package io.specmatic.core.pattern
 
+import io.specmatic.core.FailureReason
 import io.specmatic.core.Resolver
 import io.specmatic.core.Result
 import io.specmatic.core.wsdl.parser.message.OCCURS_ATTRIBUTE_NAME
@@ -44,7 +45,7 @@ private class XMLGroupInclusion(
     private data class ContentComparison(val encompassing: XMLContent, val encompassed: XMLContent)
     private data class ContentBounds(val minimum: BigInteger, val maximum: BigInteger?)
 
-    private val elementComparisons = mutableMapOf<ElementComparison, Boolean>()
+    private val elementComparisons = mutableMapOf<ElementComparison, Result>()
 
     fun compare(bigger: Pattern, smaller: Pattern): Result {
         val biggerContent = content(bigger)
@@ -69,8 +70,13 @@ private class XMLGroupInclusion(
                 return Result.Failure("XML group does not encompass empty content allowed by the other group")
             for (element in partitionedElements(firstElements(other), firstElements(mine))) {
                 val myRemainder = derivative(mine, element, encompassing = true)
-                if (myRemainder == XMLContent.None)
-                    return Result.Failure("XML group does not encompass a child allowed by the other group: ${element.typeName}")
+                if (myRemainder == XMLContent.None) {
+                    return firstElements(mine).asSequence()
+                        .map { compareElements(it, element) }
+                        .filterIsInstance<Result.Failure>()
+                        .firstOrNull { it.hasReason(FailureReason.NumericEnumerationBaseMismatch) }
+                        ?: Result.Failure("XML group does not encompass a child allowed by the other group: ${element.typeName}")
+                }
                 pending.add(ContentComparison(myRemainder, derivative(other, element, encompassing = false)))
             }
         }
@@ -94,8 +100,11 @@ private class XMLGroupInclusion(
     }
 
     private fun elementEncompasses(bigger: Pattern, smaller: Pattern): Boolean =
+        compareElements(bigger, smaller).isSuccess()
+
+    private fun compareElements(bigger: Pattern, smaller: Pattern): Result =
         elementComparisons.getOrPut(ElementComparison(bigger, smaller)) {
-            bigger.encompasses(smaller, thisResolver, otherResolver, typeStack).isSuccess()
+            bigger.encompasses(smaller, thisResolver, otherResolver, typeStack)
         }
 
     private fun allElements(content: XMLContent): Set<Pattern> = when (content) {
