@@ -16,7 +16,6 @@ import java.net.URI
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.util.Locale
-import javax.net.ssl.KeyManagerFactory
 
 sealed interface ProxyTlsSource {
     data class FromConfig(val override: KeyData? = null) : ProxyTlsSource
@@ -94,17 +93,8 @@ internal fun ProxyClientCertificate.loadKeyData(): KeyData {
     )
     val keyData = configuration.toKeyData(aliasSuffix = "proxy-client")
         ?: throw ContractException("Proxy clientCert requires a keystore file")
+    val alias = keyStore.alias ?: return keyData.copy(keyAlias = "")
     val password = keyData.keyPassword.toCharArray()
-    val alias = keyStore.alias
-    if (alias == null) {
-        KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).init(keyData.keyStore, password)
-        if (keyData.keyStore.aliases().asSequence().none {
-                keyData.keyStore.isKeyEntry(it) && !keyData.keyStore.getCertificateChain(it).isNullOrEmpty()
-            }) {
-            throw ContractException("Proxy clientCert requires a private key with a certificate chain")
-        }
-        return keyData.copy(keyAlias = "")
-    }
     val privateKey = keyData.keyStore.getKey(alias, password) as? PrivateKey
     val chain = keyData.keyStore.getCertificateChain(alias)
     if (privateKey == null || chain.isNullOrEmpty()) {
