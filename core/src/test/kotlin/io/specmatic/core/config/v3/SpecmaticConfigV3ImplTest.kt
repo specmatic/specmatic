@@ -126,6 +126,27 @@ class SpecmaticConfigV3ImplTest {
     @MethodSource("testData")
     fun `should return similar values between v2 and v3 test data`(testCase: TestCase) = testCase.run(tempDir)
 
+    /**
+     * Fetch cache setting. Loads one config with general.gitFetchCacheSeconds set to 60 and one without it.
+     * Expects 60 and 0.
+     */
+    @Test
+    fun `should read git fetch cache seconds from general settings and default to zero`() {
+        val configured = v3Config(
+            """
+            version: 3
+            specmatic:
+              settings:
+                general:
+                  gitFetchCacheSeconds: 60
+            """.trimIndent()
+        )
+        val unset = v3Config("version: 3")
+
+        assertThat(configured.getGitFetchCacheSeconds()).isEqualTo(60)
+        assertThat(unset.getGitFetchCacheSeconds()).isEqualTo(0)
+    }
+
     @Test
     fun `should not resolve swagger url from an arbitrary openapi run options spec`() {
         val config = v3Config(
