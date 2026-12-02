@@ -126,10 +126,6 @@ class SpecmaticConfigV3ImplTest {
     @MethodSource("testData")
     fun `should return similar values between v2 and v3 test data`(testCase: TestCase) = testCase.run(tempDir)
 
-    /**
-     * Shallow clone setting. Loads one config with general.gitShallowClone set to true and one without it.
-     * Expects true and false.
-     */
     @Test
     fun `should read git shallow clone from general settings and default to false`() {
         val configured = v3Config(

@@ -53,10 +53,6 @@ class GitOperationsTest {
         verify(exactly = 1) { jGitCloneCommand.execute(any(), any(), any()) }
     }
 
-    /**
-     * Shallow clone setting on. Clones with the setting turned on and a branch named.
-     * Expects a shallow clone of that branch and no full clone.
-     */
     @Test
     fun `orchestration clone should shallow clone the named branch when shallow clone is on`(@TempDir tempDir: File) {
         val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
@@ -72,10 +68,6 @@ class GitOperationsTest {
         verify(exactly = 0) { systemGit.clone(any(), any()) }
     }
 
-    /**
-     * Shallow clone fallback. Makes the shallow clone fail, as it does when the branch is not on the remote yet.
-     * Expects a full clone afterwards.
-     */
     @Test
     fun `orchestration clone should fall back to a full clone when shallow clone fails`(@TempDir tempDir: File) {
         val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
@@ -91,10 +83,6 @@ class GitOperationsTest {
         verify(exactly = 1) { systemGit.clone(gitRepositoryURI, cloneDirectory) }
     }
 
-    /**
-     * Real shallow clone of a branch. Makes a local repository with three commits on a non-default branch, then shallow clones that branch.
-     * Expects the copy to be on that branch and to hold only one commit.
-     */
     @Test
     fun `system git shallow clone should fetch only the latest commit of the named branch`(@TempDir tempDir: File) {
         val source = tempDir.resolve("source").apply { mkdirs() }
