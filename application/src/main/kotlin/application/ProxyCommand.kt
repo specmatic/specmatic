@@ -21,6 +21,9 @@ import io.specmatic.core.utilities.exceptionCauseMessage
 import io.specmatic.core.utilities.exitWithMessage
 import io.specmatic.license.core.cli.Category
 import io.specmatic.proxy.Proxy
+import io.specmatic.proxy.ProxyTlsSource
+import io.specmatic.proxy.RealFileWriter
+import io.specmatic.proxy.resolveProxyTls
 import io.specmatic.stub.SpecmaticConfigSource
 import picocli.CommandLine.*
 import java.io.File
@@ -104,17 +107,13 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
         configureLogging(LoggingFromOpts(debug = debugLog))
         val configSource = specmaticConfigSource()
         val specmaticConfigLoaded = configSource.load().config
-        val fromCli = HttpsConfiguration.Companion.HttpsFromOpts(keyStoreFile, keyStoreDir, keyStorePassword, keyStoreAlias, keyPassword)
-        val fromConfig = specmaticConfigLoaded.getProxyConfig()?.getHttpsConfig()
-        val keyStoreData = CertInfo(fromCli, fromConfig).getHttpsCert(aliasSuffix = "proxy")
-
-        proxy = createProxyServer(specmaticConfigLoaded, keyStoreData, configSource)
+        proxy = createProxyServer(specmaticConfigLoaded, configSource)
         registerShutdown()
         logger.boundary()
         while(true) sleep(10000)
     }
 
-    private fun createProxyServer(specmaticConfig: SpecmaticConfig, keyStoreData: KeyData?, configSource: SpecmaticConfigSource): Proxy {
+    private fun createProxyServer(specmaticConfig: SpecmaticConfig, configSource: SpecmaticConfigSource): Proxy {
         val configProxy = specmaticConfig.getProxyConfig() ?: ProxyConfig(targetUrl = "")
         val effectiveHost = host ?: configProxy.getHostOrDefault()
         val effectivePort = port.takeUnless { it == 0 || it == -1 } ?: configProxy.getPortOrDefault()
@@ -123,6 +122,12 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
         val effectiveTarget = targetBaseURL?.takeUnless(String::isBlank) ?: configProxy.getTargetUrl {
             throw ContractException("Proxy targetURL must be provided through CLI or Specmatic Config")
         }
+        val fromCli = HttpsConfiguration.Companion.HttpsFromOpts(keyStoreFile, keyStoreDir, keyStorePassword, keyStoreAlias, keyPassword)
+        val fromConfig = specmaticConfig.resolveProxyTls(effectiveTarget).cert
+        if (fromConfig == null && configProxy.getHttpsConfig() != null) {
+            throw ContractException("No listener certificate is configured for the effective proxy target. Add a matching proxy entry with cert settings.")
+        }
+        val keyStoreData = CertInfo(fromCli, fromConfig).getHttpsCert(aliasSuffix = "proxy")
         return createProxy(
             filter = filter,
             host = effectiveHost,
@@ -143,11 +148,11 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
             host = host,
             port = port,
             requestObserver = null,
-            keyData = keyData,
+            tls = ProxyTlsSource.FromConfig(keyData),
             baseURL = target,
             timeoutInMilliseconds = timeout,
             specmaticConfigSource = specmaticConfigSource,
-            proxySpecmaticDataDir = outDir.canonicalPath,
+            outputDirectory = RealFileWriter(outDir.canonicalPath),
         ).also { consoleLog(StringLog(startupLogs)) }
     }
 

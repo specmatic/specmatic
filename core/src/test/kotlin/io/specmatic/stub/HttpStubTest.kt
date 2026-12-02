@@ -4017,7 +4017,7 @@ Then status 200
                         every { protocol } returns SpecmaticProtocol.HTTP
                     }
                 )
-                HttpStub(features = features, port = multiPortTestPort()).use { stub ->
+                HttpStub(features = emptyList(), port = 0).use { stub ->
                     val result = stub.featuresAssociatedTo(
                         "http://localhost:${7070}",
                         features,
@@ -4224,68 +4224,73 @@ Then status 200
         }
 
         @Test
-        fun `should map dynamic expectations to the spec on the correct port`() = stubTest(
-            configYaml = """
-                version: 2
-                contracts:
-                - consumes:
-                  - src/test/resources/multi_base_url_dynamic_stubs/specs/product.yaml
-                  - specs:
-                    - src/test/resources/multi_base_url_dynamic_stubs/specs/product-2.yaml
-                    baseUrl: http://localhost:8080
-            """.trimIndent(),
-            port = 9000,
-            dataDirPaths = emptyList<String>()
-        ) { stub ->
-            val client8080 = LegacyHttpClient("http://localhost:8080")
-            val client9000 = LegacyHttpClient("http://localhost:9000")
+        fun `should map dynamic expectations to the spec on the correct port`() {
+            val defaultPort = testPort()
+            val configuredPort = testPort(1)
 
-            val dynamicExpectationRequest = HttpRequest(
-                method = "POST",
-                path = "/_specmatic/expectations",
-                body = parsedJSONObject("""
-                        {                                                                                              
-                            "http-request": {
-                                "method": "POST",
-                                "path": "/products",
-                                "headers": {
-                                    "Content-Type": "application/json"
+            stubTest(
+                configYaml = """
+                    version: 2
+                    contracts:
+                    - consumes:
+                      - src/test/resources/multi_base_url_dynamic_stubs/specs/product.yaml
+                      - specs:
+                        - src/test/resources/multi_base_url_dynamic_stubs/specs/product-2.yaml
+                        baseUrl: http://localhost:$configuredPort
+                """.trimIndent(),
+                port = defaultPort,
+                dataDirPaths = emptyList<String>()
+            ) {
+                val configuredPortClient = LegacyHttpClient("http://localhost:$configuredPort")
+                val defaultPortClient = LegacyHttpClient("http://localhost:$defaultPort")
+
+                val dynamicExpectationRequest = HttpRequest(
+                    method = "POST",
+                    path = "/_specmatic/expectations",
+                    body = parsedJSONObject("""
+                            {
+                                "http-request": {
+                                    "method": "POST",
+                                    "path": "/products",
+                                    "headers": {
+                                        "Content-Type": "application/json"
+                                    },
+                                    "body": {
+                                        "name": "iPhone",
+                                        "price": 19.99,
+                                        "category": "Electronics"
+                                    }
                                 },
-                                "body": {
-                                    "name": "iPhone",
-                                    "price": 19.99,
-                                    "category": "Electronics"
-                                }
-                            },
-                            "http-response": {
-                                "status": 201,
-                                "headers": {
-                                    "Content-Type": "application/json"
-                                },
-                                "body": {
-                                    "id": "abc123",
-                                    "name": "iPhone",
-                                    "price": 19.99,
-                                    "category": "Electronics"
+                                "http-response": {
+                                    "status": 201,
+                                    "headers": {
+                                        "Content-Type": "application/json"
+                                    },
+                                    "body": {
+                                        "id": "abc123",
+                                        "name": "iPhone",
+                                        "price": 19.99,
+                                        "category": "Electronics"
+                                    }
                                 }
                             }
-                        }
-                    """.trimIndent())
-            )
+                        """.trimIndent())
+                )
 
-            val expectationStatusResponse = client8080.execute(dynamicExpectationRequest)
-            assertThat(expectationStatusResponse.status).isEqualTo(200)
+                val expectationStatusResponse = configuredPortClient.execute(dynamicExpectationRequest)
+                assertThat(expectationStatusResponse.status).isEqualTo(200)
 
-            val request = HttpRequest(
-                method = "POST",
-                path = "/products",
-                body = parsedJSONObject("""{"name": "iPhone", "price": 19.99, "category": "Electronics"}""")
-            )
+                val request = HttpRequest(
+                    method = "POST",
+                    path = "/products",
+                    body = parsedJSONObject("""{"name": "iPhone", "price": 19.99, "category": "Electronics"}""")
+                )
 
-            val response = client9000.execute(request)
-            val responseBody = response.body as JSONObjectValue
+                val response = defaultPortClient.execute(request)
+                val responseBody = response.body as JSONObjectValue
 
-            assertThat(responseBody.findFirstChildByPath("id")?.toStringLiteral()).isEqualTo("123")
+                assertThat(responseBody.findFirstChildByPath("id")?.toStringLiteral()).isEqualTo("123")
+            }
         }
 
         private fun Map<String, Int>.toBaseUrlMap(): Map<String, String> {
@@ -4299,17 +4304,18 @@ Then status 200
 
         @Test
         fun `should server requests from specified baseUrl in specmatic config`() {
+            val baseUrl = "http://localhost:${testPort(1)}/api/v2"
             stubTest(
                 configYaml = """
                 version: 2
                 contracts:
                 - consumes:
-                  - baseUrl: http://localhost:8080/api/v2
+                  - baseUrl: $baseUrl
                     specs:
                     - ${simpleProductIdSpec.path}
                 """.trimIndent()
             ) {
-                val client = LegacyHttpClient("http://localhost:8080/api/v2")
+                val client = LegacyHttpClient(baseUrl)
                 assertGetProductResponse(client)
             }
         }

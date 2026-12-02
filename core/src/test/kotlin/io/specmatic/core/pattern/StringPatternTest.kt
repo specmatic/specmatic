@@ -21,6 +21,16 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 internal class StringPatternTest {
+    @ParameterizedTest
+    @CsvSource(value = ["AB(C|D); ABC", "AB\\); AB)"], delimiter = ';')
+    fun `pattern tokens preserve a closing parenthesis inside the regex`(regex: String, valid: String) {
+        for (token in listOf("(string) regex $regex)", "(string) regex $regex matchMode WHOLE_VALUE)")) {
+            val pattern = parsedPattern(token)
+            assertThat(pattern.matches(StringValue(valid), Resolver()).isSuccess()).isTrue()
+            assertThat(pattern.matches(StringValue("AB"), Resolver()).isSuccess()).isFalse()
+        }
+    }
+
     @Nested
     inner class PartialAnchoringWithLengthConstraints {
         @ParameterizedTest

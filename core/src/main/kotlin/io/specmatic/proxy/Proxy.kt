@@ -46,7 +46,7 @@ class Proxy(
     port: Int,
     baseURL: String,
     private val outputDirectory: FileWriter,
-    keyData: KeyData? = null,
+    tls: ProxyTlsSource = ProxyTlsSource.FromConfig(),
     timeoutInMilliseconds: Long = DEFAULT_TIMEOUT_IN_MILLISECONDS,
     filter: String? = "",
     private val requestObserver: RequestObserver? = null,
@@ -59,30 +59,6 @@ class Proxy(
     }.getOrElse {
         File(".")
     }
-
-    constructor(
-        host: String,
-        port: Int,
-        baseURL: String,
-        proxySpecmaticDataDir: String,
-        keyData: KeyData? = null,
-        timeoutInMilliseconds: Long,
-        filter: String,
-        requestObserver: RequestObserver? = null,
-        generateOnExit: Boolean = true,
-        specmaticConfigSource: SpecmaticConfigSource = SpecmaticConfigSource.None,
-    ) : this(
-        host,
-        port,
-        baseURL,
-        RealFileWriter(proxySpecmaticDataDir),
-        keyData,
-        timeoutInMilliseconds,
-        filter,
-        requestObserver,
-        generateOnExit,
-        specmaticConfigSource
-    )
 
     private val stubs = mutableListOf<NamedStub>()
     private val requestInterceptors: MutableList<RequestInterceptor> = mutableListOf()
@@ -114,6 +90,17 @@ class Proxy(
 
     private val loadedSpecmaticConfig = specmaticConfigSource.load()
     private val specmaticConfigInstance: SpecmaticConfig = loadedSpecmaticConfig.config
+    private val preparedTls = when (tls) {
+        is ProxyTlsSource.Explicit -> tls.prepare()
+        is ProxyTlsSource.FromConfig -> specmaticConfigInstance.resolveProxyTls(baseURL).prepare(tls.override)
+        is ProxyTlsSource.Prepared -> tls
+    }
+    private val targetOrigin = ProxyTargetOrigin.from(baseURL)
+    private val clientKeyData = preparedTls.clientKeyData
+    private val serverKeyData = preparedTls.serverKeyData
+    private val incomingMtlsContext = preparedTls.incomingMtlsContext
+    val listenerScheme: String = preparedTls.listenerScheme
+
     private val isRecordingEnabled = specmaticConfigInstance.isProxyRecordEnabled() ?: true
     private val prettyPrint = specmaticConfigInstance.getPrettyPrint()
     private val exampleTransformer = ExampleTransformer.from(
@@ -217,10 +204,15 @@ class Proxy(
                                         } ?: httpRequest
 
                                     // continue as before, if not matching filter
+                                    val forwardingBaseUrl = proxyURL(httpRequest, baseURL)
+                                    val forwardingKeyData = clientKeyData?.takeIf {
+                                        ProxyTargetOrigin.from(requestToSend.getURL(forwardingBaseUrl)) == targetOrigin
+                                    }
                                     val httpResponse =
                                         HttpClient(
-                                            proxyURL(httpRequest, baseURL),
+                                            forwardingBaseUrl,
                                             timeoutInMilliseconds = timeoutInMilliseconds,
+                                            keyData = forwardingKeyData,
                                         ).use { client ->
                                             client
                                                 .execute(requestToSend)
@@ -317,8 +309,8 @@ class Proxy(
                 }
             }
 
-            when (keyData) {
-                null ->
+            when {
+                serverKeyData == null || incomingMtlsContext != null ->
                     connector {
                         this.host = host
                         this.port = port
@@ -326,10 +318,10 @@ class Proxy(
 
                 else ->
                     sslConnector(
-                        keyStore = keyData.keyStore,
-                        keyAlias = keyData.keyAlias,
-                        privateKeyPassword = { keyData.keyPassword.toCharArray() },
-                        keyStorePassword = { keyData.keyPassword.toCharArray() },
+                        keyStore = serverKeyData.keyStore,
+                        keyAlias = serverKeyData.keyAlias,
+                        privateKeyPassword = { serverKeyData.keyPassword.toCharArray() },
+                        keyStorePassword = { serverKeyData.keyStorePassword.toCharArray() },
                     ) {
                         this.host = host
                         this.port = port
@@ -366,6 +358,11 @@ class Proxy(
             this.callGroupSize = 5
             this.connectionGroupSize = 20
             this.workerGroupSize = 20
+            incomingMtlsContext?.let { context ->
+                this.channelPipelineConfig = {
+                    addFirst("ssl", context.newHandler(channel().alloc()))
+                }
+            }
         })
 
     private fun proxyURL(

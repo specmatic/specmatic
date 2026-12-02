@@ -18,17 +18,17 @@ dependencies {
     testImplementation("com.arakelian:java-jq:2.0.0")
 
     implementation("org.assertj:assertj-core:3.27.7")
-    implementation("org.junit.jupiter:junit-jupiter-api:5.14.4")
+    implementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
 
     implementation("info.picocli:picocli:4.7.7")
     implementation("io.ktor:ktor-client-core-jvm:2.3.13")
     implementation("io.ktor:ktor-network-tls-jvm:2.3.13")
     implementation("io.ktor:ktor-network-tls-certificates-jvm:2.3.13")
 
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.4")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
 
-    implementation("org.junit.platform:junit-platform-launcher:1.14.4")
-    implementation("org.junit.platform:junit-platform-reporting:1.14.4")
+    implementation("org.junit.platform:junit-platform-launcher:1.14.5")
+    implementation("org.junit.platform:junit-platform-reporting:1.14.5")
 
     implementation("org.eclipse.jgit:org.eclipse.jgit:7.4.0.202509020913-r")
     implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r")
@@ -48,14 +48,14 @@ dependencies {
 
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
 
-    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.4")
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.5")
 
     testImplementation("io.mockk:mockk-jvm:1.14.11")
     testImplementation("org.assertj:assertj-core:3.27.7")
     testImplementation("com.ginsberg:junit5-system-exit:2.0.3")
-    testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.4")
-    testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.4")
-    testImplementation("io.kotest:kotest-assertions-core-jvm:6.2.6")
+    testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
+    testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
+    testImplementation("io.kotest:kotest-assertions-core-jvm:6.2.7")
 }
 
 val junit5SystemExitArgumentProvider = objects.newInstance<JUnit5SystemExitArgumentProvider>().apply {

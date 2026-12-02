@@ -3,22 +3,26 @@ plugins {
 }
 
 dependencies {
-    implementation("ch.qos.logback:logback-core:1.6.7")
+    implementation("io.specmatic.build-reporter:specmatic-reporter-min:${project.property("specmaticReporterVersion")}") {
+        exclude(group = "commons-logging", module = "commons-logging")
+        exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
+    }
+    implementation("ch.qos.logback:logback-core:1.6.8")
     implementation("org.slf4j:slf4j-api:2.0.20")
-    implementation("org.junit.platform:junit-platform-launcher:1.14.4")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.4")
-    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.22.4")
+    implementation("org.junit.platform:junit-platform-launcher:1.14.5")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
+    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.23.0")
     implementation("io.swagger.parser.v3:swagger-parser:${project.property("swaggerParserVersion")}")
     implementation("info.picocli:picocli:4.7.7")
     implementation("com.networknt:json-schema-validator:2.0.1")
 
-    runtimeOnly("ch.qos.logback:logback-classic:1.6.7")
+    runtimeOnly("ch.qos.logback:logback-classic:1.6.8")
 
-    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.4")
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.5")
 
     testImplementation("org.assertj:assertj-core:3.27.7")
-    testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.4")
-    testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.4")
+    testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
+    testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
     testImplementation("org.assertj:assertj-core:3.27.7")
 }
 

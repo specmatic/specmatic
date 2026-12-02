@@ -2,6 +2,9 @@
 
 Terms used to describe API contracts and their compatibility checks.
 
+**Supporting interface**:
+An additional interface exposed by the system under test. Its contract is excluded from automatic standalone testing and can be exercised through side effects, examples, or explicit test selection.
+
 ## WSDL contracts
 
 **WSDL document**:
@@ -11,12 +14,29 @@ A document containing WSDL declarations for a target namespace. Multiple documen
 The combination of a declaration's kind, target namespace URI and local name. A message and a binding with the same namespace and local name have different identities.
 
 **Inline simple type**:
-A simple type defined directly inside an element declaration. It applies to that element and has no reusable schema type name.
+An anonymous simple type defined at its point of use, such as inside an element declaration or as a member of a **Simple type union**. It has no reusable schema type name.
 _Avoid_: Inline complex type
 
 **Named simple type**:
 A simple type declared with a schema type name that element declarations can reference.
 _Avoid_: Element name
+
+**Simple type union**:
+A simple type whose value is accepted by at least one of its member types.
+_Avoid_: XML choice group
+
+**Union member**:
+A simple type accepted as an alternative by a **Simple type union**, either referenced by its schema type name or declared as an **Inline simple type**. A union's own name does not give its anonymous members schema type names.
+
+**Simple type restriction**:
+A simple type derived by narrowing the values allowed by a base simple type. Constraints inside the restriction describe its allowed values; they are not separate union members.
+
+**Numeric enumeration**:
+A **Simple type restriction** that allows a finite set of numeric values. Different XML spellings can represent the same member when the base type accepts both spellings.
+
+**Simple type list**:
+A simple type whose value is a whitespace-separated sequence of items, each accepted by its item type. An empty sequence is permitted unless constrained.
+_Avoid_: Repeated XML elements
 
 **Occurrence range**:
 The minimum and maximum number of times an XML Schema particle may occur, expressed by `minOccurs` and `maxOccurs`. An unbounded maximum places no upper limit on the number of occurrences.
@@ -65,3 +85,16 @@ The total number of properties present in an object, including declared properti
 
 **Satisfiable object schema**:
 An object schema for which at least one object satisfies all its constraints together, including required properties, property-count bounds and restrictions on additional properties.
+
+## Fixtures
+
+**Mock fixture**:
+A fixture attached to a before or after hook that selects examples from a configured mock specification to execute as part of a contract test.
+
+## HTTP stubbing
+
+**Example match**:
+A stub example that satisfies the matching rules for an incoming request. A request can match multiple examples.
+
+**Example consumption**:
+The committed use of a selected stub example to answer one request. A reusable example can be consumed once per request it serves.

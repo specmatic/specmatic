@@ -16,6 +16,7 @@ import io.ktor.util.pipeline.*
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.conversions.convertPathParameterStyle
 import io.swagger.v3.core.util.Yaml
+import io.specmatic.core.incomingMtlsContextBuilder
 import io.specmatic.core.APPLICATION_NAME
 import io.specmatic.core.APPLICATION_NAME_LOWER_CASE
 import io.specmatic.core.DEFAULT_SWAGGER_SPEC_YAML_PATH
@@ -77,6 +78,7 @@ import io.specmatic.license.core.LicenseResolver
 import io.specmatic.license.core.LicensedProduct
 import io.specmatic.license.core.SpecmaticFeature
 import io.specmatic.license.core.SpecmaticProtocol
+import io.specmatic.mock.AFTER_FIXTURES
 import io.specmatic.mock.NoMatchingScenario
 import io.specmatic.mock.ScenarioStub
 import io.specmatic.mock.TRANSIENT_MOCK
@@ -86,21 +88,19 @@ import io.specmatic.stub.listener.MockEvent
 import io.specmatic.stub.listener.MockEventListener
 import io.specmatic.stub.report.OpenApiMockUsage
 import io.specmatic.stub.report.StubEndpoint
+import io.specmatic.reporter.ctrf.model.FixtureExecutionResult
 import io.specmatic.test.LegacyHttpClient
 import io.specmatic.test.TestSkipReason
 import io.specmatic.test.TestResultRecord
 import io.specmatic.test.TestResultRecord.Companion.STUB_TEST_TYPE
 import io.specmatic.test.normalizedContentType
 import io.specmatic.test.internalHeadersToKtorHeaders
-import io.netty.handler.ssl.ClientAuth
 import io.netty.handler.ssl.ApplicationProtocolConfig
 import io.netty.handler.ssl.ApplicationProtocolNames
 import io.netty.handler.ssl.SslContext
-import io.netty.handler.ssl.SslContextBuilder
 import io.netty.handler.ssl.SslHandler
 import io.netty.handler.ssl.SslProvider
 import io.netty.handler.ssl.SupportedCipherSuiteFilter
-import io.netty.handler.ssl.util.InsecureTrustManagerFactory
 import io.netty.handler.codec.http2.Http2SecurityUtil
 import io.specmatic.core.lifecycle.SpecmaticLifecycle
 import io.specmatic.core.utilities.FileAssociation
@@ -121,8 +121,9 @@ import java.net.URI
 import java.nio.charset.Charset
 import java.time.Instant
 import java.util.*
-import java.security.PrivateKey
-import java.security.cert.X509Certificate
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import kotlin.math.max
 import kotlin.text.toCharArray
 
@@ -206,6 +207,8 @@ class HttpStub(
     )
 
     companion object {
+        private const val AFTER_FIXTURE_REPORT_TIMEOUT_SECONDS = 10L
+
         fun setExpectation(
             stub: ScenarioStub,
             feature: Feature,
@@ -225,8 +228,24 @@ class HttpStub(
     private val loadedSpecmaticConfig = specmaticConfigSource.load()
     private val specmaticConfigInstance: SpecmaticConfig = loadedSpecmaticConfig.config
     private val prettyPrint = specmaticConfigInstance.getPrettyPrint()
+    private val afterFixtureRunner = StubAfterFixtureRunner(specmaticConfigInstance, strictMode)
 
-    private val ctrfTestResultRecords = mutableListOf<TestResultRecord>()
+    private val ctrfTestResultRecords = mutableListOf<RecordedRequest>()
+    private data class PendingAfterFixture(override val errorMessage: String) : FixtureExecutionResult {
+        override val fixtureNumber = ""
+        override val fixtureKind = AFTER_FIXTURES
+    }
+
+    private data class RecordedRequest(
+        val result: TestResultRecord,
+        val afterFixtures: CompletableFuture<List<FixtureExecutionResult>?>?,
+    ) {
+        fun snapshot(pendingFixture: FixtureExecutionResult? = null): TestResultRecord {
+            val future = afterFixtures ?: return result
+            val fixtures = if (future.isDone) future.getNow(null) else pendingFixture?.let(::listOf)
+            return fixtures?.let { result.copy(afterFixtureExecutionResult = it) } ?: result
+        }
+    }
 
     val specToBaseUrlMap: Map<String, String> = getValidatedBaseUrlsOrExit(
         features.associate {
@@ -261,7 +280,9 @@ class HttpStub(
     }
 
     // used by graphql/plugins
-    fun ctrfTestResultRecords() = ctrfTestResultRecords.toList()
+    fun ctrfTestResultRecords() = synchronized(ctrfTestResultRecords) {
+        ctrfTestResultRecords.map(RecordedRequest::snapshot)
+    }
 
     //used by graphql / plugins
     fun registerHandler(requestHandler: RequestHandler) {
@@ -385,7 +406,7 @@ class HttpStub(
 
                     val responseFromRequestHandler =
                         requestHandlers.firstNotNullOfOrNull { it.handleRequest(httpRequest, requestBaseUrl) }
-                    val httpStubResponse: HttpStubResponse = when {
+                    val immediateResponse = when {
                         isFetchLogRequest(httpRequest) -> handleFetchLogRequest().copy(isInternalStubPath = true)
                         isFetchLoadLogRequest(httpRequest) -> handleFetchLoadLogRequest().copy(isInternalStubPath = true)
                         isFetchContractsRequest(httpRequest) -> handleFetchContractsRequest().copy(isInternalStubPath = true)
@@ -404,19 +425,29 @@ class HttpStub(
                         isExpectationCreation(httpRequest) -> handleExpectationCreationRequest(httpRequest).copy(isInternalStubPath = true)
                         isSseExpectationCreation(httpRequest) -> handleSseExpectationCreationRequest(httpRequest).copy(isInternalStubPath = true)
                         isFlushTransientStubsRequest(httpRequest) -> handleFlushTransientStubsRequest(httpRequest).copy(isInternalStubPath = true)
-                        else -> {
-                            val responseResult = serveStubResponse(httpRequest, baseUrl = requestBaseUrl, defaultBaseUrl = defaultBaseUrl, urlPath = requestUrlPath)
-                            if (responseResult is NotStubbed) httpLogMessage.addResult(responseResult.stubResult)
-                            responseResult.response
-                        }
+                        else -> null
+                    }
+
+                    val (httpStubResponse, matchedRequest) = immediateResponse?.let { it to null } ?: run {
+                        val selection = serveStubResponse(httpRequest, baseUrl = requestBaseUrl, defaultBaseUrl = defaultBaseUrl, urlPath = requestUrlPath)
+                        if (selection.result is NotStubbed) httpLogMessage.addResult(selection.result.stubResult)
+                        selection.result.response to selection.matchedRequest
                     }
 
                     if (httpStubResponse.mock?.terminateConnection == true) {
                         httpLogMessage.addResponse(httpStubResponse.withResponse(HttpResponse.TERMINATED))
-                        addCtrfTestResultRecord(httpLogMessage, httpRequest, HttpResponse.TERMINATED, httpStubResponse)
+                        val connectionClosed = CompletableFuture<Unit>()
+                        val afterFixtures = matchedRequest?.let { request ->
+                            connectionClosed.thenCompose {
+                                afterFixtureRunner.start(request, httpStubResponse, HttpResponse.TERMINATED)
+                                    ?: CompletableFuture.completedFuture(null)
+                            }
+                        }
+
+                        addCtrfTestResultRecord(httpLogMessage, httpRequest, HttpResponse.TERMINATED, httpStubResponse, afterFixtures)
                         MockEvent(httpLogMessage, terminatedConnection = true).let { event -> listeners.forEach { it.onRespond(event) } }
                         log(httpLogMessage)
-                        terminateConnection(call)
+                        terminateConnection(call, connectionClosed)
                         return@intercept
                     }
 
@@ -453,7 +484,8 @@ class HttpStub(
                     }
 
                     if (httpStubResponse.isInternalStubPath.not()) {
-                        addCtrfTestResultRecord(httpLogMessage, httpRequest, httpResponse, httpStubResponse)
+                        val afterFixtures = matchedRequest?.let { afterFixtureRunner.start(it, httpStubResponse, httpResponse) }
+                        addCtrfTestResultRecord(httpLogMessage, httpRequest, httpResponse, httpStubResponse, afterFixtures)
                     }
                 } catch (e: ContractException) {
                     val response = badRequest(e.report())
@@ -523,7 +555,8 @@ class HttpStub(
         httpLogMessage: HttpLogMessage,
         httpRequest: HttpRequest,
         httpResponse: HttpResponse,
-        httpStubResponse: HttpStubResponse
+        httpStubResponse: HttpStubResponse,
+        afterFixtures: CompletableFuture<List<FixtureExecutionResult>?>? = null,
     ) {
         val path = convertPathParameterStyle(httpLogMessage.scenario?.path ?: httpRequest.path.orEmpty())
         val method = httpLogMessage.scenario?.method ?: httpRequest.method.orEmpty()
@@ -573,7 +606,9 @@ class HttpStub(
             ),
             exampleId = httpStubResponse.mock?.scenarioStub?.id
         )
-        synchronized(ctrfTestResultRecords) { ctrfTestResultRecords.add(ctrfTestResultRecord) }
+
+        val recordedRequest = RecordedRequest(ctrfTestResultRecord, afterFixtures)
+        synchronized(ctrfTestResultRecords) { ctrfTestResultRecords.add(recordedRequest) }
     }
 
     private suspend fun handleSse(
@@ -747,12 +782,7 @@ class HttpStub(
     }
 
     private fun incomingMtlsServerContext(keyData: KeyData): SslContext {
-        @Suppress("UNCHECKED_CAST")
-        val certificateChain = keyData.keyStore.getCertificateChain(keyData.keyAlias).toList() as List<X509Certificate>
-        val privateKey = keyData.keyStore.getKey(keyData.keyAlias, keyData.keyPassword.toCharArray()) as PrivateKey
-        val sslContextBuilder = SslContextBuilder.forServer(privateKey, *certificateChain.toTypedArray())
-            .trustManager(InsecureTrustManagerFactory.INSTANCE)
-            .clientAuth(ClientAuth.REQUIRE)
+        val sslContextBuilder = incomingMtlsContextBuilder(keyData)
 
         findAlpnProvider()?.let { alpnProvider ->
             sslContextBuilder.sslProvider(alpnProvider)
@@ -836,12 +866,13 @@ class HttpStub(
         return hostPorts.ifEmpty { listOf(this.host to this.port) }
     }
 
+    data class StubResponseSelection(val result: StubbedResponseResult, val matchedRequest: HttpRequest?)
     fun serveStubResponse(
         httpRequest: HttpRequest,
         baseUrl: String,
         defaultBaseUrl: String,
-        urlPath: String
-    ): StubbedResponseResult {
+        urlPath: String,
+    ): StubResponseSelection {
         val url = "$baseUrl$urlPath"
         val stubBaseUrlPath = specmaticConfigInstance.stubBaseUrlPathAssociatedTo(url, defaultBaseUrl)
 
@@ -849,15 +880,16 @@ class HttpStub(
         val candidateFeatures = featuresAssociatedTo(baseUrl, features, specToBaseUrlMap, urlPath)
         val (handler, features) = httpStubHandlers.handlerForRequest(candidateFeatures, trimmedRequest)
 
-        return handler.serveStubResponse(
+        val result = handler.serveStubResponse(
             baseUrl = baseUrl,
             urlPath = urlPath,
             features = features,
             httpRequest = trimmedRequest,
             defaultBaseUrl = defaultBaseUrl,
-        ).also {
-            it.log(_logs, httpRequest)
-        }
+        )
+
+        result.log(_logs, httpRequest)
+        return StubResponseSelection(result, trimmedRequest.takeIf { handler is DefaultHttpStubHandler })
     }
 
     fun featuresForRequest(baseUrl: String, urlPath: String): List<Feature> {
@@ -917,9 +949,10 @@ class HttpStub(
         }
     }
 
-    private fun terminateConnection(call: ApplicationCall) {
+    private fun terminateConnection(call: ApplicationCall, connectionClosed: CompletableFuture<Unit>) {
         val nettyCall = call as? NettyApplicationCall ?: error("Connection termination requires the Netty engine")
         nettyCall.context.close()
+        nettyCall.context.channel().closeFuture().addListener { connectionClosed.complete(Unit) }
     }
 
     private suspend fun defensivelyExtractedRequestForLogging(call: ApplicationCall): HttpRequest {
@@ -1161,29 +1194,44 @@ class HttpStub(
 
     override fun close() {
         val protocols = features.map { it.protocol }.distinct()
-        if (SpecmaticProtocol.HTTP in protocols) generateReports()
         logger.debug("Stopping the server with grace period of $timeoutMillis and force timeout of $forceTimeoutMillis")
-        server.stop(gracePeriodMillis = timeoutMillis, timeoutMillis = max(timeoutMillis, forceTimeoutMillis))
+        try {
+            server.stop(gracePeriodMillis = timeoutMillis, timeoutMillis = max(timeoutMillis, forceTimeoutMillis))
+        } finally {
+            if (SpecmaticProtocol.HTTP in protocols) generateReports()
+        }
+    }
+
+    private fun finalRequestRecords(): List<TestResultRecord> {
+        val records = synchronized(ctrfTestResultRecords) { ctrfTestResultRecords.toList() }
+        val fixtures = records.mapNotNull { it.afterFixtures }
+        val pendingFixture = try {
+            CompletableFuture.allOf(*fixtures.toTypedArray())
+                .get(AFTER_FIXTURE_REPORT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            null
+        } catch (_: TimeoutException) {
+            PendingAfterFixture("After fixtures were still running when the mock report was generated")
+        }
+
+        return records.map { it.snapshot(pendingFixture) }
     }
 
     private fun generateReports() {
-        synchronized(ctrfTestResultRecords) {
-            val mockUsage = OpenApiMockUsage()
-            mockUsage.addEndpoints(_allEndpoints)
-            ctrfTestResultRecords.forEach(mockUsage::addTestResultRecord)
-            val mockUsageReport = mockUsage.generate()
+        val mockUsage = OpenApiMockUsage()
+        mockUsage.addEndpoints(_allEndpoints)
+        finalRequestRecords().forEach(mockUsage::addTestResultRecord)
+        val mockUsageReport = mockUsage.generate()
 
-            ReportGenerator.generateReport(
-                coverageReportSpecifications = mockUsage.coverageReportSpecifications(mockUsageReport.coverageReportOperations),
-                startTime = startTime.toEpochMilli(),
-                endTime = Instant.now().toEpochMilli(),
-                coverage = mockUsageReport.coverage,
-                absoluteCoverage = mockUsageReport.absoluteCoverage,
-                reportDir = File("${specmaticConfigInstance.getReportDirPath()}/stub"),
-                reportType = RawReportType.MOCK,
-                insightsReportOptions = insightsReportOptions,
-            )
-        }
+        ReportGenerator.generateReport(
+            coverageReportSpecifications = mockUsage.coverageReportSpecifications(mockUsageReport.coverageReportOperations),
+            startTime = startTime.toEpochMilli(),
+            endTime = Instant.now().toEpochMilli(),
+            coverage = mockUsageReport.coverage,
+            absoluteCoverage = mockUsageReport.absoluteCoverage,
+            reportDir = File("${specmaticConfigInstance.getReportDirPath()}/stub"),
+            reportType = RawReportType.MOCK,
+            insightsReportOptions = insightsReportOptions,
+        )
     }
 
     init {

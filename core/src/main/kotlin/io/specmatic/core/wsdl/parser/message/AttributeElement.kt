@@ -9,7 +9,6 @@ import io.specmatic.core.pattern.withoutOptionality
 import io.specmatic.core.pattern.withOptionality
 import io.specmatic.core.pattern.xmlNamespaceConstraint
 import io.specmatic.core.value.StringValue
-import io.specmatic.core.value.Value
 import io.specmatic.core.value.XMLNode
 import io.specmatic.core.value.localName
 import io.specmatic.core.wsdl.parser.WSDL
@@ -21,7 +20,7 @@ class AttributeElement(xmlNode: XMLNode, wsdl: WSDL) {
     private val resolvedAttribute = resolveAttributeReference(xmlNode, wsdl)
     val name: String = fromNameAttribute(resolvedAttribute)
         ?: throw ContractException("'name' not defined for attribute: ${xmlNode.oneLineDescription}")
-    val type: Value = attributeTypeValue(resolvedAttribute, wsdl)
+    val type: Pattern = attributeTypePattern(resolvedAttribute, wsdl)
     val namespaceUri: String? = attributeNamespaceUri(xmlNode)
     private val qualifiedName: String = when (namespaceUri) {
         null, "" -> name
@@ -59,17 +58,17 @@ private fun resolveAttributeReference(attribute: XMLNode, wsdl: WSDL): XMLNode {
     return referencedAttribute.plusAttributes(attribute.attributes.minus("ref"))
 }
 
-private fun attributeTypeValue(attribute: XMLNode, wsdl: WSDL): Value {
+private fun attributeTypePattern(attribute: XMLNode, wsdl: WSDL): Pattern {
     val typeName = fromTypeAttribute(attribute)
     val inlineSimpleType = inlineSimpleType(attribute)
 
     return when {
-        typeName == "anySimpleType" -> StringValue("(string)")
-        inlineSimpleType != null -> simpleTypeValue(inlineSimpleType, wsdl)
-        fromRestriction(attribute) != null -> simpleTypeValue(attribute, wsdl)
-        typeName == null -> StringValue("(string)")
-        isPrimitiveType(attribute) -> elementTypeValue(attribute)
-        else -> wsdl.findSimpleType(attribute, "type")?.let { simpleTypeValue(it, wsdl) } ?: elementTypeValue(attribute)
+        typeName == "anySimpleType" -> StringValue("(string)").exactMatchElseType()
+        inlineSimpleType != null -> simpleTypePattern(inlineSimpleType, wsdl, inline = true)
+        fromRestriction(attribute) != null -> simpleTypePattern(attribute, wsdl, inline = true)
+        typeName == null -> StringValue("(string)").exactMatchElseType()
+        isPrimitiveType(attribute) -> elementTypeValue(attribute).exactMatchElseType()
+        else -> wsdl.findSimpleType(attribute, "type")?.let { simpleTypePattern(it, wsdl) } ?: elementTypeValue(attribute).exactMatchElseType()
     }
 }
 
@@ -104,7 +103,7 @@ fun attributePatternMap(attributes: List<AttributeElement>): Map<String, Pattern
     if (duplicateAttribute != null)
         throw ContractException("Duplicate attribute ${duplicateAttribute.localName} found while expanding attributeGroup")
 
-    return attributes.associate { it.nameWithOptionality to it.type.exactMatchElseType() }
+    return attributes.associate { it.nameWithOptionality to it.type }
 }
 
 fun attributeNamespaceMap(attributes: List<AttributeElement>): Map<String, String?> =

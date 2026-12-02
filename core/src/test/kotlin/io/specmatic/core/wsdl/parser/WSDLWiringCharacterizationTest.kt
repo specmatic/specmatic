@@ -10,6 +10,7 @@ import io.specmatic.core.pattern.XMLChoiceGroupPattern
 import io.specmatic.core.pattern.XMLGenerationDecisions
 import io.specmatic.core.pattern.TYPE_ATTRIBUTE_NAME
 import io.specmatic.core.pattern.XMLPattern
+import io.specmatic.core.pattern.XMLStringEnumerationPattern
 import io.specmatic.core.pattern.XMLSequencePattern
 import io.specmatic.core.pattern.XMLWildcardPattern
 import io.specmatic.core.pattern.withPatternDelimiters
@@ -1203,7 +1204,7 @@ class WSDLWiringCharacterizationTest {
     }
 
     @Test
-    fun `inline simpleType attribute resolves restriction base`() {
+    fun `inline simpleType attribute enforces string enumeration`() {
         val personPattern = personPatternForAttribute(
             """
             <xsd:attribute name="name" use="required">
@@ -1216,11 +1217,33 @@ class WSDLWiringCharacterizationTest {
             """.trimIndent()
         )
 
-        assertXmlAttribute(personPattern, "name", "(string)")
+        val attribute = personPattern.pattern.attributes.getValue("name")
+        assertThat(attribute).isInstanceOf(XMLStringEnumerationPattern::class.java)
+        assertThat(attribute.matches(StringValue("FS-XML"), Resolver()).isSuccess()).isTrue()
+        assertThat(attribute.matches(StringValue("OTHER"), Resolver()).isSuccess()).isFalse()
     }
 
     @Test
-    fun `referenced simpleType attribute resolves restriction base`() {
+    fun `global attribute reference retains its enumeration and namespace`() {
+        val personPattern = personPatternForAttribute(
+            """<xsd:attribute ref="tns:mode" use="required"/>""",
+            """
+            <xsd:attribute name="mode">
+                <xsd:simpleType><xsd:restriction base="xsd:string">
+                    <xsd:enumeration value="AUTO"/>
+                </xsd:restriction></xsd:simpleType>
+            </xsd:attribute>
+            """.trimIndent(),
+        )
+
+        val attribute = personPattern.pattern.attributes.getValue("tns:mode")
+        assertThat(attribute.matches(StringValue("AUTO"), Resolver()).isSuccess()).isTrue()
+        assertThat(attribute.matches(StringValue("OTHER"), Resolver()).isSuccess()).isFalse()
+        assertThat(personPattern.pattern.attributeNamespaceUri("tns:mode")).isEqualTo("http://example.com/attribute-types")
+    }
+
+    @Test
+    fun `referenced simpleType attribute enforces string enumeration`() {
         val personPattern = personPatternForAttribute(
             """<xsd:attribute name="name" type="tns:name" use="required"/>""",
             """
@@ -1232,7 +1255,9 @@ class WSDLWiringCharacterizationTest {
             """.trimIndent()
         )
 
-        assertXmlAttribute(personPattern, "name", "(string)")
+        val attribute = personPattern.pattern.attributes.getValue("name")
+        assertThat(attribute.matches(StringValue("FS-XML"), Resolver()).isSuccess()).isTrue()
+        assertThat(attribute.matches(StringValue("OTHER"), Resolver()).isSuccess()).isFalse()
     }
 
     @Test
