@@ -173,6 +173,30 @@ class GitRepoTest {
     }
 
     @Test
+    fun `should fetch when the marker is dated in the future`(@TempDir tempDir: File) {
+        val repoDir = existingCheckout(tempDir)
+        val marker = repoDir.resolve(".git/specmatic-last-fetch").apply { writeText("") }
+        marker.setLastModified(System.currentTimeMillis() + 3_600_000)
+        val fakeGit = upToDateGit()
+
+        loadWithFetchCacheSeconds(tempDir, fakeGit, 60)
+
+        verify(exactly = 1) { fakeGit.fetch() }
+    }
+
+    @Test
+    fun `should still load contracts when the marker cannot be written`(@TempDir tempDir: File) {
+        val repoDir = existingCheckout(tempDir)
+        // A folder where the marker file should be makes writing the marker fail.
+        repoDir.resolve(".git/specmatic-last-fetch").apply { mkdirs() }.setLastModified(System.currentTimeMillis() - 120_000)
+        val fakeGit = upToDateGit()
+
+        loadWithFetchCacheSeconds(tempDir, fakeGit, 60)
+
+        verify(exactly = 1) { fakeGit.fetch() }
+    }
+
+    @Test
     fun `should always fetch and write no marker when the cache is off`(@TempDir tempDir: File) {
         val repoDir = existingCheckout(tempDir)
         val fakeGit = upToDateGit()

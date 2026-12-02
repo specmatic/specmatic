@@ -156,7 +156,11 @@ data class GitRepo(
         if (cacheMillis <= 0) return false
 
         val marker = fetchMarkerFile(repoDir)
-        return marker.exists() && System.currentTimeMillis() - marker.lastModified() < cacheMillis
+        if (!marker.exists()) return false
+
+        // A marker dated in the future (for example, after a clock change) is not trusted, so the repo is fetched.
+        val ageMillis = System.currentTimeMillis() - marker.lastModified()
+        return ageMillis in 0 until cacheMillis
     }
 
     private fun recordFetch(repoDir: File) {
@@ -165,7 +169,12 @@ data class GitRepo(
         // .git is a file, not a folder, in git worktrees and submodules; skip the marker there.
         if (!repoDir.resolve(".git").isDirectory) return
 
-        fetchMarkerFile(repoDir).writeText(System.currentTimeMillis().toString())
+        // The marker only saves time later, so failing to write it must not fail loading the contracts.
+        try {
+            fetchMarkerFile(repoDir).writeText(System.currentTimeMillis().toString())
+        } catch (e: Exception) {
+            logger.log("Could not record the git fetch time for ${repoDir.path}, so the next load will fetch again: ${e.message}")
+        }
     }
 
     private fun cloneRepoAndCheckoutBranch(reposBaseDir: File, gitRepo: GitRepo): File {
@@ -177,7 +186,7 @@ data class GitRepo(
             else -> checkout(repositoryDirectory, branchName, useCurrentBranchForCentralRepo)
         }
 
-        // A fresh clone is as current as a fetch, so the next load in this build can skip fetching.
+        // A fresh clone is as current as a fetch, so loads within the cache window can skip fetching, in this run or later ones.
         recordFetch(repositoryDirectory)
         return repositoryDirectory
     }
