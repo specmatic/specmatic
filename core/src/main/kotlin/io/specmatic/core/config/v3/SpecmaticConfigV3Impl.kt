@@ -52,6 +52,7 @@ import io.specmatic.core.WorkflowDetails
 import io.specmatic.core.azure.AzureAPI
 import io.specmatic.core.config.BackwardCompatibilityConfig
 import io.specmatic.core.config.HttpsConfiguration
+import io.specmatic.core.config.KeyStoreConfiguration
 import io.specmatic.core.config.LoggingConfiguration
 import io.specmatic.core.config.McpConfiguration
 import io.specmatic.core.config.MockMode
@@ -81,6 +82,7 @@ import io.specmatic.core.config.v3.specmatic.Governance
 import io.specmatic.core.config.v3.specmatic.SuccessCriterion
 import io.specmatic.core.defaultReportDirPath
 import io.specmatic.core.normalizeFilesystemSpecificationPath
+import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.readEnvVarOrProperty
 import io.specmatic.core.utilities.ContractSource
 import io.specmatic.core.utilities.FileAssociation
@@ -108,6 +110,8 @@ import io.specmatic.core.utilities.LocalFileSystemSource
 import io.specmatic.core.utilities.ResolvedWebSource
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.core.value.Value
+import io.specmatic.proxy.ProxyTargetOrigin
+import io.specmatic.proxy.ProxyTlsConfig
 import io.specmatic.reporter.ctrf.model.CtrfSpecConfig
 import io.specmatic.reporter.model.SpecType
 import io.specmatic.test.TestResultRecord.Companion.CONTRACT_TEST_TEST_TYPE
@@ -130,6 +134,10 @@ data class SpecmaticConfigV3Impl(val file: File? = null, val specmaticConfig: Sp
     private val testSettings: TestSettings by lazy(LazyThreadSafetyMode.NONE) {
         val globalTestSettings = specmaticConfig.specmatic?.settings?.resolveElseThrow(resolver)?.test
         specmaticConfig.systemUnderTest?.getSettings(globalTestSettings, resolver) ?: globalTestSettings ?: TestSettings()
+    }
+
+    fun getMockSpecificationFor(specId: String): File? {
+        return specmaticConfig.dependencies?.getSpecification(specId, resolver)
     }
 
     private fun getMockService(specFile: File): CommonServiceConfig<MockRunOptions, MockSettings>? {
@@ -627,6 +635,26 @@ data class SpecmaticConfigV3Impl(val file: File? = null, val specmaticConfig: Sp
         val proxyConfig = specmaticConfig.proxies?.firstOrNull()?.proxy ?: return null
         return proxyConfig.toCommonConfig(resolver)
     }
+
+    internal fun resolveProxyTls(origin: ProxyTargetOrigin): ProxyTlsConfig {
+        val matches = specmaticConfig.proxies.orEmpty().filter { ProxyTargetOrigin.from(it.proxy.target) == origin }
+        if (matches.size > 1) {
+            throw ContractException("Multiple proxy entries match the effective target origin ${origin.scheme}://${origin.host}:${origin.port}")
+        }
+        val proxy = matches.singleOrNull()?.proxy
+        val configDirectory = if (file == null) effectiveWorkingFile else effectiveWorkingFile.parentFile
+        return ProxyTlsConfig(
+            cert = proxy?.cert?.resolveElseThrow(resolver)?.resolveKeyStorePath(configDirectory),
+            clientCert = proxy?.clientCert?.resolveFile(configDirectory),
+        )
+    }
+
+    private fun HttpsConfiguration.resolveKeyStorePath(configDirectory: File): HttpsConfiguration =
+        copy(keyStore = when (val store = keyStore) {
+            is KeyStoreConfiguration.FileBasedConfig -> store.copy(file = configDirectory.resolve(store.file).path)
+            is KeyStoreConfiguration.DirectoryBasedConfig -> store.copy(directory = configDirectory.resolve(store.directory).path)
+            else -> store
+        })
 
     override fun getDefaultPatternValues(): Map<String, Any> {
         return emptyMap()

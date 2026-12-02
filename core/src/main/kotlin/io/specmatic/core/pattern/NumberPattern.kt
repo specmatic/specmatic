@@ -225,6 +225,9 @@ fun encompasses(
                 Result.Failure.fromFailures(failures)
         }
 
+        thisPattern is NumberPattern && otherPattern is XMLNumericEnumerationPattern ->
+            otherPattern.fitsWithinNumberPattern(thisPattern, thisResolver)
+
         otherPattern is EnumPattern -> {
             encompasses(thisPattern, otherPattern.pattern, thisResolver, otherResolver, typeStack)
         }

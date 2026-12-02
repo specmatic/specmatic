@@ -138,10 +138,59 @@ class ProxyCommandTest {
         assertThat(cmd.capturedPort).isEqualTo(5000)
     }
 
+    @Test
+    fun `rejects a v3 target override that would drop the configured HTTPS listener`(@TempDir tempDir: File) {
+        val configFile = writeSpecmaticYaml(tempDir, """
+            version: 3
+            proxies:
+              - proxy:
+                  target: https://default.example
+                  cert:
+                    keyStore:
+                      file: listener.jks
+        """.trimIndent())
+        val cmd = Flags.using(CONFIG_FILE_PATH to configFile.canonicalPath) {
+            TestProxyCommand().apply { targetBaseURL = "https://different.example" }
+        }
+
+        val error = assertThrows<ContractException> { cmd.call() }
+        assertThat(error.report()).contains("No listener certificate is configured")
+    }
+
+    @Test
+    fun `uses v3 listener certificate for the effective target origin`(@TempDir tempDir: File) {
+        val store = createEmptyKeyStore(tempDir.resolve("selected.p12"), "selected-test", type = "PKCS12")
+        val configFile = writeSpecmaticYaml(tempDir, """
+            version: 3
+            proxies:
+              - proxy:
+                  target: https://default.example
+                  cert:
+                    keyStore:
+                      file: ${tempDir.resolve("unavailable.jks").absolutePath}
+              - proxy:
+                  target: https://selected.example:443
+                  cert:
+                    keyStorePassword: selected-test
+                    keyStore:
+                      file: ${store.absolutePath}
+                      alias: selected
+        """.trimIndent())
+
+        val cmd = Flags.using(CONFIG_FILE_PATH to configFile.canonicalPath) {
+            TestProxyCommand().apply {
+                targetBaseURL = "https://selected.example/service"
+                proxyDumpDirectory = tempDir.resolve("recordings")
+            }
+        }
+        assertThrows<ProxyStartedTestException> { cmd.call() }
+        assertThat(cmd.capturedKeyData?.keyAlias).isEqualTo("selected")
+    }
+
     private fun writeSpecmaticYaml(dir: File, content: String): File = dir.resolve("specmatic.yaml").also { it.writeText(content) }
 
-    private fun createEmptyKeyStore(file: File, password: String): File {
-        val keyStore = KeyStore.getInstance("JKS")
+    private fun createEmptyKeyStore(file: File, password: String, type: String = "JKS"): File {
+        val keyStore = KeyStore.getInstance(type)
         keyStore.load(null, password.toCharArray())
         FileOutputStream(file).use { keyStore.store(it, password.toCharArray()) }
         return file

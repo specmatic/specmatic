@@ -17,7 +17,7 @@ class SimpleContentDerivation(private var simpleContentNode: XMLNode, var wsdl: 
         val baseType = derivation.fullyQualifiedNameFromAttribute("base")
 
         val simpleTypeInfo = WSDLTypeInfo(
-            nodes = listOf(simpleContentDerivationValue(derivation, wsdl)),
+            members = listOf(simpleContentDerivationPattern(derivation, wsdl)),
             types = existingTypes,
             wsdlBaseTypeNamespace = baseType.namespace,
             wsdlBaseTypeName = baseType.localName,
@@ -34,10 +34,10 @@ private fun XMLNode.findSimpleContentDerivation(): XMLNode {
         ?: throw ContractException("Node $realName does not have a child node named extension or restriction")
 }
 
-private fun simpleContentDerivationValue(derivation: XMLNode, wsdl: WSDL) =
+private fun simpleContentDerivationPattern(derivation: XMLNode, wsdl: WSDL) =
     when (derivation.name) {
-        "extension" -> simpleTypeValue(derivation.baseAsTypeNode(), wsdl)
-        "restriction" -> simpleTypeValue(derivation, wsdl)
+        "extension" -> simpleTypePattern(derivation.baseAsTypeNode(), wsdl)
+        "restriction" -> simpleTypePattern(derivation, wsdl, inline = true)
         else -> throw ContractException("Couldn't recognize simpleContent derivation node $derivation")
     }
 
