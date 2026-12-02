@@ -32,6 +32,15 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+## 2.58.0 (2026-12-02)
+
+### Added
+
+- HTTP recording proxies support independent TLS configuration for the incoming listener and upstream client certificates, including mutual TLS and client certificate configuration in V2 and V3 configuration files.
+- WSDL contracts enforce string and numeric enumerations, including inherited restrictions. Numeric enumerations use type-specific numeric equality, preserve declared spellings in generated SOAP XML, generate test variants for allowed values, and check allowed-value inclusion during backward-compatibility checks.
+- WSDL simple types support inline restrictions and unions, with member validation applied to both XML text and CDATA.
+- WSDL string restrictions enforce exact lengths, preserve regex delimiters, and preserve tabs and line breaks when escaping generated XML values.
+
 ### Fixed
 
 - Backward compatibility checks no longer list or check ordinary YAML/JSON files and schema fragments as standalone OpenAPI specifications. Shared fragments still trigger checks of affected specifications, including through transitive references.
