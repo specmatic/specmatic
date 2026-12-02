@@ -30,6 +30,7 @@ import io.specmatic.core.utilities.Flags.Companion.ONLY_POSITIVE
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_BASE_URL
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_ESCAPE_SOAP_ACTION
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_GENERATIVE_TESTS
+import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_GIT_FETCH_CACHE_SECONDS
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_PRETTY_PRINT
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_STUB_DELAY
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_TEST_PARALLELISM
@@ -1069,6 +1070,11 @@ data class SpecmaticConfigV1V2Common(
     override fun getPrettyPrint(): Boolean {
         val configValue = if (getVersion() == VERSION_2) prettyPrint else null
         return configValue ?: getBooleanValue(SPECMATIC_PRETTY_PRINT, true)
+    }
+
+    @JsonIgnore
+    override fun getGitFetchCacheSeconds(): Long {
+        return getLongValue(SPECMATIC_GIT_FETCH_CACHE_SECONDS) ?: 0
     }
 
     @JsonIgnore

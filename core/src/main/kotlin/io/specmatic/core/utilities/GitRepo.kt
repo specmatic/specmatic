@@ -11,6 +11,8 @@ import java.io.File
 
 interface GitSource
 
+private const val FETCH_MARKER_FILE_NAME = "specmatic-last-fetch"
+
 data class GitRepo(
     val gitRepositoryURL: String,
     val branchName: String?,
@@ -134,9 +136,35 @@ data class GitRepo(
             return false
         }
 
-        sourceGit.fetch()
+        if (wasFetchedRecently(contractsRepoDir)) {
+            logger.log("Skipping git fetch, ${contractsRepoDir.path} was fetched in the last ${specmaticConfig.getGitFetchCacheSeconds()} seconds.")
+        } else {
+            sourceGit.fetch()
+            recordFetch(contractsRepoDir)
+        }
 
+        // Without a fresh fetch, this compares against the remote branch as of the last fetch.
         return sourceGit.revisionsBehindCount() > 0
+    }
+
+    // The marker file's last-modified time records when this checkout last got the remote's latest commits.
+    private fun fetchMarkerFile(repoDir: File): File = repoDir.resolve(".git").resolve(FETCH_MARKER_FILE_NAME)
+
+    private fun wasFetchedRecently(repoDir: File): Boolean {
+        val cacheMillis = specmaticConfig.getGitFetchCacheSeconds() * 1000
+        if (cacheMillis <= 0) return false
+
+        val marker = fetchMarkerFile(repoDir)
+        return marker.exists() && System.currentTimeMillis() - marker.lastModified() < cacheMillis
+    }
+
+    private fun recordFetch(repoDir: File) {
+        if (specmaticConfig.getGitFetchCacheSeconds() <= 0) return
+
+        // .git is a file, not a folder, in git worktrees and submodules; skip the marker there.
+        if (!repoDir.resolve(".git").isDirectory) return
+
+        fetchMarkerFile(repoDir).writeText(System.currentTimeMillis().toString())
     }
 
     private fun cloneRepoAndCheckoutBranch(reposBaseDir: File, gitRepo: GitRepo): File {
@@ -147,6 +175,9 @@ data class GitRepo(
             null -> logger.log("No branch specified, using default branch")
             else -> checkout(repositoryDirectory, branchName, useCurrentBranchForCentralRepo)
         }
+
+        // A fresh clone is as current as a fetch, so the next load in this build can skip fetching.
+        recordFetch(repositoryDirectory)
         return repositoryDirectory
     }
 

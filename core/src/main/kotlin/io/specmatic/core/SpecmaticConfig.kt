@@ -316,6 +316,13 @@ interface SpecmaticConfig {
     @JsonIgnore
     fun getPrettyPrint(): Boolean
 
+    /**
+     * How long, in seconds, a contract repository fetched from git counts as up to date.
+     * Within this time, Specmatic skips fetching that repository again. 0 (the default) means always fetch.
+     */
+    @JsonIgnore
+    fun getGitFetchCacheSeconds(): Long
+
     @JsonIgnore
     fun getAdditionalExampleParamsFilePath(): String?
 
