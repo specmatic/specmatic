@@ -93,7 +93,7 @@ class GitOperationsTest {
         runGit(source, "checkout", "-q", "-b", "feature")
         repeat(2) { runGit(source, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "next") }
 
-        SystemGit(tempDir.path).shallowClone("file://${source.absolutePath}", cloneDirectory, "feature")
+        SystemGit(tempDir.path).shallowClone(source.toPath().toUri().toString(), cloneDirectory, "feature")
 
         assertThat(runGit(cloneDirectory, "rev-parse", "--abbrev-ref", "HEAD")).isEqualTo("feature")
         assertThat(runGit(cloneDirectory, "rev-list", "--count", "HEAD")).isEqualTo("1")
