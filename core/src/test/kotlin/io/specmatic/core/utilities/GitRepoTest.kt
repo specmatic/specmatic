@@ -143,10 +143,6 @@ class GitRepoTest {
         verify(exactly = 0) { fakeGit.revisionsBehindCount() }
     }
 
-    /**
-     * Fetch cache, recent fetch. Sets a 60-second cache and a just-written marker, then loads contracts.
-     * Expects no git fetch, while the behind-remote check still runs.
-     */
     @Test
     fun `should skip fetch when the checkout was fetched within the cache time`(@TempDir tempDir: File) {
         val repoDir = existingCheckout(tempDir)
@@ -159,10 +155,6 @@ class GitRepoTest {
         verify(exactly = 1) { fakeGit.revisionsBehindCount() }
     }
 
-    /**
-     * Fetch cache, old fetch. Sets a 60-second cache and a two-minute-old marker, then loads contracts.
-     * Expects one git fetch and a newer marker time.
-     */
     @Test
     fun `should fetch and refresh the marker when the last fetch is older than the cache time`(@TempDir tempDir: File) {
         val repoDir = existingCheckout(tempDir)
@@ -177,10 +169,6 @@ class GitRepoTest {
         assertThat(marker.lastModified()).isGreaterThan(oldTime)
     }
 
-    /**
-     * Fetch cache off (the default). Loads contracts with the cache at 0.
-     * Expects one git fetch and no marker file, matching today's behavior.
-     */
     @Test
     fun `should always fetch and write no marker when the cache is off`(@TempDir tempDir: File) {
         val repoDir = existingCheckout(tempDir)
@@ -192,10 +180,6 @@ class GitRepoTest {
         assertThat(repoDir.resolve(".git/specmatic-last-fetch")).doesNotExist()
     }
 
-    /**
-     * Fetch cache after a clone. Loads contracts with no checkout present and a 60-second cache.
-     * Expects the marker in the new clone, so the next load can skip fetching.
-     */
     @Test
     fun `should write the marker after a fresh clone when the cache is on`(@TempDir tempDir: File) {
         val clonedDir = tempDir.resolve("cloned").apply { resolve(".git").mkdirs() }
