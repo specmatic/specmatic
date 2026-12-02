@@ -53,6 +53,76 @@ class GitOperationsTest {
         verify(exactly = 1) { jGitCloneCommand.execute(any(), any(), any()) }
     }
 
+    /**
+     * Shallow clone setting on. Clones with the setting turned on and a branch named.
+     * Expects a shallow clone of that branch and no full clone.
+     */
+    @Test
+    fun `orchestration clone should shallow clone the named branch when shallow clone is on`(@TempDir tempDir: File) {
+        val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
+        val cloneDirectory = tempDir.resolve("enterprise")
+        val systemGit = mockk<GitCommand>()
+        val jGitCloneCommand = mockk<JGitCloneCmd>()
+
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, "feature") } returns mockk<SystemGit>()
+
+        clone(gitRepositoryURI, cloneDirectory, shallowCloneConfig(), systemGit, jGitCloneCommand, "feature")
+
+        verify(exactly = 1) { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, "feature") }
+        verify(exactly = 0) { systemGit.clone(any(), any()) }
+    }
+
+    /**
+     * Shallow clone fallback. Makes the shallow clone fail, as it does when the branch is not on the remote yet.
+     * Expects a full clone afterwards.
+     */
+    @Test
+    fun `orchestration clone should fall back to a full clone when shallow clone fails`(@TempDir tempDir: File) {
+        val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
+        val cloneDirectory = tempDir.resolve("enterprise")
+        val systemGit = mockk<GitCommand>()
+        val jGitCloneCommand = mockk<JGitCloneCmd>()
+
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, "feature") } throws RuntimeException("branch not found")
+        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } returns mockk<SystemGit>()
+
+        clone(gitRepositoryURI, cloneDirectory, shallowCloneConfig(), systemGit, jGitCloneCommand, "feature")
+
+        verify(exactly = 1) { systemGit.clone(gitRepositoryURI, cloneDirectory) }
+    }
+
+    /**
+     * Real shallow clone of a branch. Makes a local repository with three commits on a non-default branch, then shallow clones that branch.
+     * Expects the copy to be on that branch and to hold only one commit.
+     */
+    @Test
+    fun `system git shallow clone should fetch only the latest commit of the named branch`(@TempDir tempDir: File) {
+        val source = tempDir.resolve("source").apply { mkdirs() }
+        val cloneDirectory = tempDir.resolve("copy")
+
+        runGit(source, "init", "-q", "-b", "main")
+        runGit(source, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "first")
+        runGit(source, "checkout", "-q", "-b", "feature")
+        repeat(2) { runGit(source, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "next") }
+
+        SystemGit(tempDir.path).shallowClone("file://${source.absolutePath}", cloneDirectory, "feature")
+
+        assertThat(runGit(cloneDirectory, "rev-parse", "--abbrev-ref", "HEAD")).isEqualTo("feature")
+        assertThat(runGit(cloneDirectory, "rev-list", "--count", "HEAD")).isEqualTo("1")
+    }
+
+    private fun shallowCloneConfig(): SpecmaticConfig = mockk<SpecmaticConfig>(relaxed = true).also {
+        every { it.getGitShallowClone() } returns true
+    }
+
+    private fun runGit(directory: File, vararg args: String): String {
+        val process = ProcessBuilder("git", *args).directory(directory).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText().trim()
+
+        check(process.waitFor() == 0) { output }
+        return output
+    }
+
     @Test
     fun `orchestration clone should enrich auth related failures`(@TempDir tempDir: File) {
         val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
