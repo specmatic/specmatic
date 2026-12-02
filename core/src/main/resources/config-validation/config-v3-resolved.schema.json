@@ -4458,6 +4458,11 @@
           "title": "Pretty-print output",
           "description": "Enable pretty-printed output where supported."
         },
+        "gitShallowClone": {
+          "type": "boolean",
+          "title": "Git shallow clone",
+          "description": "Clone contract repositories with only the latest commit of the needed branch. Falls back to a full clone if the shallow clone fails."
+        },
         "logging": {
           "$ref": "#/definitions/LoggingConfiguration",
           "title": "Logging configuration",

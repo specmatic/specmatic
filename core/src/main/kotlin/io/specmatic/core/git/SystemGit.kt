@@ -117,9 +117,12 @@ class SystemGit(override val workingDirectory: String = ".", private val prefix:
         }
     }
 
-    override fun shallowClone(gitRepositoryURI: String, cloneDirectory: File): SystemGit =
+    override fun shallowClone(gitRepositoryURI: String, cloneDirectory: File, branchName: String?): SystemGit =
         this.also {
-            executeWithAuth("clone", "--depth", "1", gitRepositoryURI, cloneDirectory.absolutePath)
+            val branchArgs = branchName?.let { listOf("--branch", it) }.orEmpty()
+            val repositoryURI = evaluateEnvVariablesInGitRepoURI(gitRepositoryURI, System.getenv())
+
+            executeWithAuth("clone", "--depth", "1", *branchArgs.toTypedArray(), repositoryURI, cloneDirectory.absolutePath)
         }
 
     override fun gitRoot(): String = execute(Configuration.gitCommand, "rev-parse", "--show-toplevel").trim()

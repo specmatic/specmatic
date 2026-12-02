@@ -316,6 +316,13 @@ interface SpecmaticConfig {
     @JsonIgnore
     fun getPrettyPrint(): Boolean
 
+    /**
+     * Whether to clone contract repositories with only the latest commit of the needed branch, instead of the full history.
+     * Off by default.
+     */
+    @JsonIgnore
+    fun getGitShallowClone(): Boolean
+
     @JsonIgnore
     fun getAdditionalExampleParamsFilePath(): String?
 
