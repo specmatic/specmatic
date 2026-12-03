@@ -10,12 +10,14 @@ import io.specmatic.specmatic.core.VersionInfo
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Duration
-import java.util.ServiceLoader
+import java.util.ServiceLoader.load
 
 class SpecmaticMcpServer(
     inputStream: InputStream = System.`in`,
     outputStream: OutputStream = System.out
 ) : AutoCloseable {
+    private val toolProviders = load(McpToolProvider::class.java).toList()
+
     private val server: McpSyncServer = McpServer.sync(
         StdioServerTransportProvider(McpJsonDefaults.getMapper(), inputStream, outputStream)
     )
@@ -23,14 +25,20 @@ class SpecmaticMcpServer(
         .capabilities(
             McpSchema.ServerCapabilities.builder()
                 .tools(true)
+                .resources(true, false)
                 .build()
         )
-        .tools(tools())
+        .tools(tools(toolProviders))
         .build()
 
-    private fun tools(): List<McpServerFeatures.SyncToolSpecification> {
+    init {
+        toolProviders.filterIsInstance<McpServerAwareToolProvider>().forEach { provider ->
+            provider.onServerReady(server)
+        }
+    }
+
+    private fun tools(providers: List<McpToolProvider>): List<McpServerFeatures.SyncToolSpecification> {
         System.err.println("Registering Specmatic MCP tools...")
-        val providers = ServiceLoader.load(McpToolProvider::class.java).toList()
         if (!providers.isEmpty()) return providers.flatMap { it.tools() }
         return DefaultSpecmaticMcpToolProvider().tools()
     }
