@@ -4480,6 +4480,12 @@
           "title": "Pretty-print output",
           "description": "Enable pretty-printed output where supported."
         },
+        "gitFetchCacheSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Git fetch cache duration",
+          "description": "Seconds after a git fetch during which Specmatic does not fetch the same contract repository again. 0 means always fetch."
+        },
         "logging": {
           "$ref": "#/definitions/LoggingConfiguration",
           "title": "Logging configuration",

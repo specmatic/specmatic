@@ -11,6 +11,8 @@ import java.io.File
 
 interface GitSource
 
+private const val FETCH_MARKER_FILE_NAME = "specmatic-last-fetch"
+
 data class GitRepo(
     val gitRepositoryURL: String,
     val branchName: String?,
@@ -135,9 +137,44 @@ data class GitRepo(
             return false
         }
 
-        sourceGit.fetch()
+        if (wasFetchedRecently(contractsRepoDir)) {
+            logger.log("Skipping git fetch, ${contractsRepoDir.path} was fetched in the last ${specmaticConfig.getGitFetchCacheSeconds()} seconds.")
+        } else {
+            sourceGit.fetch()
+            recordFetch(contractsRepoDir)
+        }
 
+        // Without a fresh fetch, this compares against the remote branch as of the last fetch.
         return sourceGit.revisionsBehindCount() > 0
+    }
+
+    // The marker file's last-modified time records when this checkout last got the remote's latest commits.
+    private fun fetchMarkerFile(repoDir: File): File = repoDir.resolve(".git").resolve(FETCH_MARKER_FILE_NAME)
+
+    private fun wasFetchedRecently(repoDir: File): Boolean {
+        val cacheMillis = specmaticConfig.getGitFetchCacheSeconds() * 1000
+        if (cacheMillis <= 0) return false
+
+        val marker = fetchMarkerFile(repoDir)
+        if (!marker.exists()) return false
+
+        // A marker dated in the future (for example, after a clock change) is not trusted, so the repo is fetched.
+        val ageMillis = System.currentTimeMillis() - marker.lastModified()
+        return ageMillis in 0 until cacheMillis
+    }
+
+    private fun recordFetch(repoDir: File) {
+        if (specmaticConfig.getGitFetchCacheSeconds() <= 0) return
+
+        // .git is a file, not a folder, in git worktrees and submodules; skip the marker there.
+        if (!repoDir.resolve(".git").isDirectory) return
+
+        // The marker only saves time later, so failing to write it must not fail loading the contracts.
+        try {
+            fetchMarkerFile(repoDir).writeText(System.currentTimeMillis().toString())
+        } catch (e: Exception) {
+            logger.log("Could not record the git fetch time for ${repoDir.path}, so the next load will fetch again: ${e.message}")
+        }
     }
 
     private fun cloneRepoAndCheckoutBranch(reposBaseDir: File, gitRepo: GitRepo): File {
@@ -148,6 +185,9 @@ data class GitRepo(
             null -> logger.log("No branch specified, using default branch")
             else -> checkout(repositoryDirectory, branchName, useCurrentBranchForCentralRepo)
         }
+
+        // A fresh clone is as current as a fetch, so loads within the cache window can skip fetching, in this run or later ones.
+        recordFetch(repositoryDirectory)
         return repositoryDirectory
     }
 

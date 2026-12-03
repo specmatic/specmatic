@@ -1,6 +1,7 @@
 package io.specmatic.core.utilities
 
 import io.mockk.*
+import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.git.GitCommand
 import io.specmatic.core.git.checkout
 import io.specmatic.core.git.clone
@@ -143,5 +144,107 @@ class GitRepoTest {
 
         verify(exactly = 0) { fakeGit.fetch() }
         verify(exactly = 0) { fakeGit.revisionsBehindCount() }
+    }
+
+    @Test
+    fun `should skip fetch when the checkout was fetched within the cache time`(@TempDir tempDir: File) {
+        val repoDir = existingCheckout(tempDir)
+        repoDir.resolve(".git/specmatic-last-fetch").writeText("")
+        val fakeGit = upToDateGit()
+
+        loadWithFetchCacheSeconds(tempDir, fakeGit, 60)
+
+        verify(exactly = 0) { fakeGit.fetch() }
+        verify(exactly = 1) { fakeGit.revisionsBehindCount() }
+    }
+
+    @Test
+    fun `should fetch and refresh the marker when the last fetch is older than the cache time`(@TempDir tempDir: File) {
+        val repoDir = existingCheckout(tempDir)
+        val marker = repoDir.resolve(".git/specmatic-last-fetch").apply { writeText("") }
+        val oldTime = System.currentTimeMillis() - 120_000
+        marker.setLastModified(oldTime)
+        val fakeGit = upToDateGit()
+
+        loadWithFetchCacheSeconds(tempDir, fakeGit, 60)
+
+        verify(exactly = 1) { fakeGit.fetch() }
+        assertThat(marker.lastModified()).isGreaterThan(oldTime)
+    }
+
+    @Test
+    fun `should fetch when the marker is dated in the future`(@TempDir tempDir: File) {
+        val repoDir = existingCheckout(tempDir)
+        val marker = repoDir.resolve(".git/specmatic-last-fetch").apply { writeText("") }
+        marker.setLastModified(System.currentTimeMillis() + 3_600_000)
+        val fakeGit = upToDateGit()
+
+        loadWithFetchCacheSeconds(tempDir, fakeGit, 60)
+
+        verify(exactly = 1) { fakeGit.fetch() }
+    }
+
+    @Test
+    fun `should still load contracts when the marker cannot be written`(@TempDir tempDir: File) {
+        val repoDir = existingCheckout(tempDir)
+        // A folder where the marker file should be makes writing the marker fail.
+        repoDir.resolve(".git/specmatic-last-fetch").apply { mkdirs() }.setLastModified(System.currentTimeMillis() - 120_000)
+        val fakeGit = upToDateGit()
+
+        loadWithFetchCacheSeconds(tempDir, fakeGit, 60)
+
+        verify(exactly = 1) { fakeGit.fetch() }
+    }
+
+    @Test
+    fun `should always fetch and write no marker when the cache is off`(@TempDir tempDir: File) {
+        val repoDir = existingCheckout(tempDir)
+        val fakeGit = upToDateGit()
+
+        loadWithFetchCacheSeconds(tempDir, fakeGit, 0)
+
+        verify(exactly = 1) { fakeGit.fetch() }
+        assertThat(repoDir.resolve(".git/specmatic-last-fetch")).doesNotExist()
+    }
+
+    @Test
+    fun `should write the marker after a fresh clone when the cache is on`(@TempDir tempDir: File) {
+        val clonedDir = tempDir.resolve("cloned").apply { resolve(".git").mkdirs() }
+        every { clone(any(), any(), any()) } returns clonedDir
+        every { checkout(any(), any(), any()) } returns Unit
+
+        loadWithFetchCacheSeconds(tempDir, mockk(), 60)
+
+        assertThat(clonedDir.resolve(".git/specmatic-last-fetch")).exists()
+    }
+
+    private fun existingCheckout(tempDir: File): File =
+        tempDir.resolve("repos").resolve("specmatic").apply { resolve(".git").mkdirs() }
+
+    private fun upToDateGit(): GitCommand {
+        val fakeGit = mockk<GitCommand>()
+        every { fakeGit.currentBranch() } returns "main"
+        every { fakeGit.currentRemoteBranch() } returns "origin/main"
+        every { fakeGit.fetch() } returns ""
+        every { fakeGit.revisionsBehindCount() } returns 0
+        every { fakeGit.statusPorcelain() } returns ""
+        return fakeGit
+    }
+
+    private fun loadWithFetchCacheSeconds(tempDir: File, fakeGit: GitCommand, cacheSeconds: Long) {
+        val specmaticConfig = mockk<SpecmaticConfig>()
+        every { specmaticConfig.getGitFetchCacheSeconds() } returns cacheSeconds
+        every { getSystemGit(any()) } returns fakeGit
+        every { getSystemGitWithAuth(any(), any(), any()) } returns fakeGit
+
+        val gitRepo = GitRepo(
+            gitRepositoryURL = "https://github.com/specmatic/specmatic.git",
+            branchName = "main",
+            testContracts = emptyList(),
+            stubContracts = emptyList(),
+            type = null,
+            specmaticConfig = specmaticConfig
+        )
+        gitRepo.loadContracts(workingDirectory = tempDir.canonicalPath, configFilePath = "", selector = { it.stubContracts })
     }
 }
