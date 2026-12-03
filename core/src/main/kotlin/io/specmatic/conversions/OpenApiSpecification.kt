@@ -684,7 +684,6 @@ class OpenApiSpecification(
             exampleDirPaths = exampleDirPaths,
             changeTrackingSource = changeTrackingSource,
             externalReferenceFiles = externalReferenceFiles,
-            lenientMode = lenientMode,
         )
 
         return Pair(feature, rootContext.toCollector().toResult())
