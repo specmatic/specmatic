@@ -3951,7 +3951,7 @@ Then status 200
                 )
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4051,7 +4051,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4068,7 +4068,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4100,9 +4100,9 @@ Then status 200
                 }
                 val features = listOf(feature1,feature2)
 
-                HttpStub(features = features, port = multiPortTestPort()).use { stub ->
+                HttpStub(features = features, port = 0).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4136,7 +4136,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = "/base"
@@ -4212,7 +4212,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
