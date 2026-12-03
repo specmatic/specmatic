@@ -10,13 +10,14 @@ import io.specmatic.specmatic.core.VersionInfo
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.Duration
-import java.util.ServiceLoader
+import java.util.ServiceLoader.load
 
 class SpecmaticMcpServer(
     inputStream: InputStream = System.`in`,
     outputStream: OutputStream = System.out
 ) : AutoCloseable {
-    private val toolProviders = loadToolProviders()
+    private val toolProviders = load(McpToolProvider::class.java).toList()
+
     private val server: McpSyncServer = McpServer.sync(
         StdioServerTransportProvider(McpJsonDefaults.getMapper(), inputStream, outputStream)
     )
@@ -31,7 +32,6 @@ class SpecmaticMcpServer(
         .build()
 
     init {
-        // Only providers that opt into the lifecycle hook receive the live server instance.
         toolProviders.filterIsInstance<McpServerAwareToolProvider>().forEach { provider ->
             provider.onServerReady(server)
         }
@@ -42,8 +42,6 @@ class SpecmaticMcpServer(
         if (!providers.isEmpty()) return providers.flatMap { it.tools() }
         return DefaultSpecmaticMcpToolProvider().tools()
     }
-
-    private fun loadToolProviders(): List<McpToolProvider> = ServiceLoader.load(McpToolProvider::class.java).toList()
 
     fun run() {
         val stdioThread = waitForStdioThread()
