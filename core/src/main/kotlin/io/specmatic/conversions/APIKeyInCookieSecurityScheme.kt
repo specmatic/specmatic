@@ -15,6 +15,8 @@ data class APIKeyInCookieSecurityScheme(
     private val apiKey: String?,
     override val schemeName: String? = null,
 ) : OpenAPISecurityScheme {
+    override val includesCookieSecurity: Boolean get() = true
+
     override fun failIfInRequest(httpRequest: HttpRequest, resolver: Resolver): Result {
         if (!isInRequest(httpRequest, complete = true)) return Result.Success()
         return Result.Failure(

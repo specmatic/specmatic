@@ -1,10 +1,9 @@
 package io.specmatic.core
 import io.ktor.util.*
-import io.specmatic.conversions.APIKeyInCookieSecurityScheme
-import io.specmatic.conversions.CompositeSecurityScheme
 import io.specmatic.conversions.NoSecurityScheme
 import io.specmatic.conversions.OpenAPISecurityScheme
 import io.specmatic.conversions.OptionalBodyPattern
+import io.specmatic.conversions.withoutCookieSecurity
 import io.specmatic.core.Result.Failure
 import io.specmatic.core.Result.Success
 import io.specmatic.core.discriminator.DiscriminatorBasedItem
@@ -934,7 +933,7 @@ data class HttpRequestPattern(
                                         undeclaredRequestVariantMetadata = undeclaredRequestVariantMetadata
                                     )
 
-                                    val patternWithCookies = withAuthoredCookieHeader(newRequestPattern, row)
+                                    val patternWithCookies = withExampleCookiesBeforeSecurityInjection(newRequestPattern, row)
                                     val schemeInRow = securitySchemes.find { it.isInRow(row) }
 
                                     if (schemeInRow != null) {
@@ -1127,13 +1126,13 @@ data class HttpRequestPattern(
     private fun Sequence<ReturnValue<HttpRequestPattern>>.withSecuritySchemeElseFirst(row: Row, scheme: OpenAPISecurityScheme?): Sequence<ReturnValue<HttpRequestPattern>> {
         return this.map {
             it.ifValue { requestPattern ->
-                val patternWithCookies = withAuthoredCookieHeader(requestPattern, row)
+                val patternWithCookies = withExampleCookiesBeforeSecurityInjection(requestPattern, row)
                 scheme?.addTo(patternWithCookies, row) ?: patternWithCookies.copy(securitySchemes = listOf(securitySchemes.first()))
             }
         }
     }
 
-    private fun withAuthoredCookieHeader(requestPattern: HttpRequestPattern, row: Row): HttpRequestPattern {
+    private fun withExampleCookiesBeforeSecurityInjection(requestPattern: HttpRequestPattern, row: Row): HttpRequestPattern {
         val example = row.requestExample ?: return requestPattern
         if (!hasCookieSecurity() || headersPattern.pattern.getCaseInsensitiveCheckOptional(COOKIE_HEADER) != null) return requestPattern
 
@@ -1143,12 +1142,12 @@ data class HttpRequestPattern(
         return requestPattern.copy(headersPattern = requestPattern.headersPattern.copy(pattern = headers))
     }
 
-    private fun hasCookieSecurity(): Boolean = securitySchemes.any { it.includesCookieSecurity() }
+    private fun hasCookieSecurity(): Boolean = securitySchemes.any { it.includesCookieSecurity }
 
-    private fun OpenAPISecurityScheme.includesCookieSecurity(): Boolean = when (this) {
-        is APIKeyInCookieSecurityScheme -> true
-        is CompositeSecurityScheme -> schemes.any { it.includesCookieSecurity() }
-        else -> false
+    internal fun forMockServing(): HttpRequestPattern {
+        if (!hasCookieSecurity()) return this
+        val mockSecuritySchemes = securitySchemes.mapNotNull { it.withoutCookieSecurity() }.ifEmpty { listOf(NoSecurityScheme()) }
+        return copy(securitySchemes = mockSecuritySchemes)
     }
 
     fun addPathParamsToRows(requestPath: String, row: Row, resolver: Resolver): Row {

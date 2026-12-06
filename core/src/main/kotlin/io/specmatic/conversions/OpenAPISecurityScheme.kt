@@ -9,6 +9,7 @@ import io.specmatic.core.value.StringValue
 
 interface OpenAPISecurityScheme {
     val schemeName: String? get() = null
+    val includesCookieSecurity: Boolean get() = false
 
     fun matches(httpRequest: HttpRequest, resolver: Resolver): Result
     fun removeParam(httpRequest: HttpRequest): HttpRequest
@@ -45,4 +46,10 @@ fun addToHeaderType(
             pattern = requestPattern.headersPattern.pattern.plus(headerName to headerValueType)
         )
     )
+}
+
+internal fun OpenAPISecurityScheme.withoutCookieSecurity(): OpenAPISecurityScheme? = when (this) {
+    is APIKeyInCookieSecurityScheme -> null
+    is CompositeSecurityScheme -> copy(schemes = schemes.mapNotNull { it.withoutCookieSecurity() })
+    else -> this
 }

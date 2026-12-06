@@ -52,4 +52,3 @@ Support OpenAPI security schemes declared as `type: apiKey` and `in: cookie` in 
 ## Further Notes
 
 The precedence rules were traced in the existing contract-test source. An end-to-end regression check should confirm them at the request boundary. The existing ADR on preserving invalid requests in explicit 4xx contract tests applies to the contract-test path.
-

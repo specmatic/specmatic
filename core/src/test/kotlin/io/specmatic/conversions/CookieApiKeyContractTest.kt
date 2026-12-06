@@ -5,10 +5,19 @@ import io.specmatic.core.Feature
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.HttpResponse
 import io.specmatic.core.OpenAPISecurityConfiguration
+import io.specmatic.core.Resolver
+import io.specmatic.core.Result
 import io.specmatic.core.SecurityConfiguration
+import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.parseContractFileToFeature
+import io.specmatic.core.utilities.ContractPathData
 import io.specmatic.core.value.EmptyString
+import io.specmatic.mock.ScenarioStub
+import io.specmatic.stub.FeatureStubsResult
+import io.specmatic.stub.HttpStub
+import io.specmatic.stub.loadContractStubsFromFilesAsResults
 import io.specmatic.test.TestExecutor
+import io.specmatic.testPort
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -28,10 +37,81 @@ class CookieApiKeyContractTest {
     }
 
     @Test
+    fun `programmatic stubs still serve a combined requirement using the header credential alone`() {
+        val feature = feature(yaml = combinedSpec)
+        val request = HttpRequest(method = "GET", path = "/data", headers = mapOf("X-Client-Key" to "client"))
+
+        val (response, failures) = feature.stubResponse(request)
+
+        assertThat(response?.scenario?.status).withFailMessage(failures.report()).isEqualTo(200)
+    }
+
+    @Test
+    fun `non-lenient mock loading still reports the cookie security scheme as unsupported`() {
+        val contract = directory.resolve("contract.yaml").apply { writeText(combinedSpec) }
+
+        val result = loadContractStubsFromFilesAsResults(
+            listOf(ContractPathData(directory.path, contract.path)),
+            emptyList(),
+            SpecmaticConfig(),
+        ).single()
+
+        assertThat(result).isInstanceOfSatisfying(FeatureStubsResult.Failure::class.java) {
+            assertThat(it.errorMessage).contains("api key authentication (header, query) security schemes")
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `programmatic mocks select an example and preserve spec fallback and strict mode`(strictMode: Boolean) {
+        val mockSpec = combinedSpec.replace(
+            "        '400':\n          description: Bad request\n        '401':\n          description: Unauthorized",
+            "        '201':\n          description: Matched example",
+        )
+        val exampleRequest = HttpRequest(method = "GET", path = "/data", headers = mapOf("X-Client-Key" to "example-client"))
+        val fallbackRequest = exampleRequest.copy(headers = mapOf("X-Client-Key" to "other-client"))
+        val invalidRequest = exampleRequest.copy(headers = emptyMap())
+        val example = ScenarioStub(request = exampleRequest, response = HttpResponse(status = 201, body = EmptyString))
+
+        HttpStub(feature(yaml = mockSpec), listOf(example), port = testPort(), strictMode = strictMode).use { stub ->
+            assertThat(stub.client.execute(exampleRequest).status).isEqualTo(201)
+            assertThat(stub.client.execute(fallbackRequest).status).isEqualTo(if (strictMode) 400 else 200)
+            assertThat(stub.client.execute(invalidRequest).status).isEqualTo(400)
+        }
+    }
+
+    @Test
+    fun `reports a missing named auth cookie during contract request matching`() {
+        val scenario = feature().scenarios.first { it.status == 200 }
+        val request = HttpRequest(method = "GET", path = "/data", headers = mapOf("Cookie" to "theme=dark"))
+
+        val failure = scenario.matches(request) as Result.Failure
+
+        assertThat(failure.toFailureReport().toText()).contains("REQUEST.PARAMETERS.HEADER.Cookie.session", "Expected cookie \"session\" was missing")
+    }
+
+    @Test
+    fun `reports the named auth cookie when checking for unexpected credentials`() {
+        val scheme = APIKeyInCookieSecurityScheme("session", apiKey = null)
+        val request = HttpRequest(headers = mapOf("Cookie" to "theme=dark; session=supplied"))
+
+        val failure = scheme.failIfInRequest(request, Resolver()) as Result.Failure
+
+        assertThat(failure.toFailureReport().toText()).contains("HEADER.Cookie.session", "Cookie \"session\" was unexpected")
+    }
+
+    @Test
     fun `replaces the inline auth cookie while retaining other cookies`() {
         val requests = runTests(feature(yaml = inlineCookieSpec), response = { HttpResponse.ok("ok") })
 
         assertThat(requests.single().cookiePairs()).containsExactlyInAnyOrder("theme=dark", "session=configured-session")
+    }
+
+    @Test
+    fun `programmatic mocks match the inline example using its authored cookie header`() {
+        val stub = feature(yaml = inlineCookieSpec).loadInlineExamplesAsStub().single().value
+
+        assertThat(stub.resolveOriginalRequest()?.getHeader("Cookie")).isEqualTo("session=inline; theme=dark; session=duplicate")
     }
 
     @ParameterizedTest

@@ -1140,7 +1140,7 @@ fun loadIfSupportedAPISpecification(
     return Pair(
         contractPathData.path,
         parseContractFileToFeature(
-            contractPathData.path,
+            specFile,
             CommandHook(HookName.stub_load_contract, specFile),
             contractPathData.provider,
             contractPathData.repository,
@@ -1150,7 +1150,8 @@ fun loadIfSupportedAPISpecification(
             specmaticConfig = specmaticConfig,
             strictMode = specmaticConfig.getStubStrictMode(null) ?: false,
             lenientMode = contractPathData.lenientMode ?: specmaticConfig.getStubLenientMode(specFile) ?: false,
-            exampleDirPaths = contractPathData.exampleDirPaths.orEmpty()
+            exampleDirPaths = contractPathData.exampleDirPaths.orEmpty(),
+            forMockServing = true
         ).copy(specmaticConfig = specmaticConfig).useDictionary(stubDictionary),
     )
 }

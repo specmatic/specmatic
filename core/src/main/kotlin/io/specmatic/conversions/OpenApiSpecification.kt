@@ -653,16 +653,23 @@ class OpenApiSpecification(
         return result.returnLenientlyElseFail(logger, lenientMode, feature)
     }
 
+    internal fun toFeatureForMockServing(): Feature {
+        val (feature, result) = toFeatureLenient(supportCookieSecurity = false)
+        return result.returnLenientlyElseFail(logger, lenientMode, feature)
+    }
+
     /**
      * Changes to validation can affect both error messages and recovery. Check these together with
      * rejection in [toFeature]: errors should explain what was wrong with the original input, even
      * when recovery changes it to produce a usable pattern.
      */
-    fun toFeatureLenient(): Pair<Feature, Result> {
+    fun toFeatureLenient(): Pair<Feature, Result> = toFeatureLenient(supportCookieSecurity = true)
+
+    private fun toFeatureLenient(supportCookieSecurity: Boolean): Pair<Feature, Result> {
         val rootContext = CollectorContext().combineImmutable(parseCollectorContext)
         val name = File(openApiFilePath).name
 
-        val (scenarioInfos, inlineExamples) = toScenarioInfos(rootContext)
+        val (scenarioInfos, inlineExamples) = toScenarioInfos(rootContext, supportCookieSecurity)
         val unreferencedSchemaPatterns = parseUnreferencedSchemas(rootContext)
         val updatedScenarios = scenarioInfos.map {
             Scenario(it).copy(
@@ -719,11 +726,14 @@ class OpenApiSpecification(
         return rootContext.toCollector().toResult().returnLenientlyElseFail(logger, lenientMode, scenarioInfos)
     }
 
-    fun toScenarioInfos(rootContext: CollectorContext): Pair<List<ScenarioInfo>, List<NamedStub>> {
+    fun toScenarioInfos(rootContext: CollectorContext): Pair<List<ScenarioInfo>, List<NamedStub>> =
+        toScenarioInfos(rootContext, supportCookieSecurity = true)
+
+    private fun toScenarioInfos(rootContext: CollectorContext, supportCookieSecurity: Boolean): Pair<List<ScenarioInfo>, List<NamedStub>> {
         val (
             scenarioInfos: List<ScenarioInfo>,
             examplesAsExpectations: List<NamedStub>
-        ) = openApiToScenarioInfos(rootContext)
+        ) = openApiToScenarioInfos(rootContext, supportCookieSecurity)
 
         return scenarioInfos.filter { it.httpResponsePattern.status > 0 } to examplesAsExpectations
     }
@@ -884,7 +894,7 @@ class OpenApiSpecification(
         val updatedScenarioInfos: List<ScenarioInfo>
     )
 
-    private fun openApiToScenarioInfos(rootContext: CollectorContext): Pair<List<ScenarioInfo>, List<NamedStub>> {
+    private fun openApiToScenarioInfos(rootContext: CollectorContext, supportCookieSecurity: Boolean = true): Pair<List<ScenarioInfo>, List<NamedStub>> {
         val pathsContext = rootContext.at("paths")
         val allPathPatternsGroupedByMethod = allPathPatternsGroupedByMethod(pathsContext)
 
@@ -950,7 +960,8 @@ class OpenApiSpecification(
                                 operation = openApiOperation,
                                 collectorContext = methodContext,
                                 openApiPath = openApiPath,
-                                requestHeaderPointers = requestHeaderPointers
+                                requestHeaderPointers = requestHeaderPointers,
+                                supportCookieSecurity = supportCookieSecurity,
                             )
                         }
 
@@ -1916,13 +1927,14 @@ class OpenApiSpecification(
         parameters: List<Parameter>,
         collectorContext: CollectorContext,
         openApiPath: String,
-        requestHeaderPointers: Map<String, String> = emptyMap()
+        requestHeaderPointers: Map<String, String>,
+        supportCookieSecurity: Boolean,
     ): List<RequestPatternsData> {
         logger.debug("Processing requests for $httpMethod")
         val securitySchemeEntries = parsedOpenApi.components?.securitySchemes.orEmpty()
         val securitySchemeComponents = securitySchemeEntries.mapNotNull { (schemeName, scheme) ->
             val schemeContext = collectorContext.withPath("components").at("securitySchemes").at(schemeName)
-            toSecurityScheme(schemeName, scheme, schemeContext)?.let { schemeName to it }
+            toSecurityScheme(schemeName, scheme, schemeContext, supportCookieSecurity)?.let { schemeName to it }
         }.toMap()
 
         val securitySchemesForRequestPattern = parseOperationSecuritySchemas(operation, securitySchemeComponents, collectorContext)
@@ -2735,7 +2747,12 @@ class OpenApiSpecification(
         }
     }
 
-    private fun toSecurityScheme(schemeName: String, securityScheme: SecurityScheme, collectorContext: CollectorContext): OpenAPISecurityScheme? {
+    private fun toSecurityScheme(
+        schemeName: String,
+        securityScheme: SecurityScheme,
+        collectorContext: CollectorContext,
+        supportCookieSecurity: Boolean,
+    ): OpenAPISecurityScheme? {
         val securitySchemeConfiguration = securityConfiguration?.getOpenAPISecurityScheme(schemeName)
         val normalizedScheme = securityScheme.scheme?.lowercase()
 
@@ -2791,7 +2808,7 @@ class OpenApiSpecification(
                 schemeName = schemeName,
             )
 
-            if (securityScheme.`in` == SecurityScheme.In.COOKIE) return APIKeyInCookieSecurityScheme(
+            if (supportCookieSecurity && securityScheme.`in` == SecurityScheme.In.COOKIE) return APIKeyInCookieSecurityScheme(
                 apiKey = apiKey,
                 name = securityScheme.name,
                 schemeName = schemeName,
@@ -2802,8 +2819,9 @@ class OpenApiSpecification(
             return toBasicAuthSecurityScheme(securitySchemeConfiguration, schemeName)
         }
 
+        val apiKeyLocations = if (supportCookieSecurity) "header, query, cookie" else "header, query"
         collectorContext.record(
-            message = "Specmatic only supports oauth2, openIdConnect, bearer, basic, and api key authentication (header, query, cookie) security schemes at the moment, ignoring this scheme",
+            message = "Specmatic only supports oauth2, openIdConnect, bearer, basic, and api key authentication ($apiKeyLocations) security schemes at the moment, ignoring this scheme",
             ruleViolation = OpenApiLintViolations.UNSUPPORTED_FEATURE
         )
         return null

@@ -1,10 +1,12 @@
 package io.specmatic.conversions
 
 import io.specmatic.core.CONTENT_TYPE
+import io.specmatic.core.COOKIE_HEADER
 import io.specmatic.core.HttpPathPattern
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.MultiPartContentValue
 import io.specmatic.core.NoBodyValue
+import io.specmatic.core.getCaseInsensitive
 import io.specmatic.core.pattern.parsedValue
 
 class ExampleRequestBuilder(
@@ -120,7 +122,10 @@ class ExampleRequestBuilder(
             HttpRequest(method = httpMethod, path = path, queryParametersMap = queryParams, headers = headerParams)
 
         val requestsWithSecurityParams: List<HttpRequest> = securitySchemes.map { securityScheme ->
-            securityScheme.addTo(httpRequest)
+            val request = securityScheme.addTo(httpRequest)
+            val authoredCookieHeader = headerParams.getCaseInsensitive(COOKIE_HEADER)
+            if (request.metadata.securityCookieNames.isEmpty() || authoredCookieHeader == null) request
+            else request.copy(metadata = request.metadata.copy(authoredCookieHeader = authoredCookieHeader.toPair()))
         }
 
         requestsWithSecurityParams
