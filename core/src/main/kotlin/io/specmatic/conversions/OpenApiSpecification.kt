@@ -1295,11 +1295,8 @@ class OpenApiSpecification(
                 path = requestPattern.httpPathPattern?.toInternalPath()
             )
 
-            requestPattern.securitySchemes.map { securityScheme ->
-                RequestExample(
-                    request = securityScheme.addTo(request),
-                    sourcePointer = requestPatternData.sourcePointer,
-                )
+            requestPattern.securitySchemes.addToInlineExample(request).map { inlineRequest ->
+                RequestExample(request = inlineRequest, sourcePointer = requestPatternData.sourcePointer)
             }
         }.distinct()
 

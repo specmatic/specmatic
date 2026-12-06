@@ -44,6 +44,7 @@ class CookieApiKeyContractTest {
         val (response, failures) = feature.stubResponse(request)
 
         assertThat(response?.scenario?.status).withFailMessage(failures.report()).isEqualTo(200)
+        assertThat(feature.lookupResponse(request).status).isEqualTo(200)
     }
 
     @Test
@@ -112,6 +113,15 @@ class CookieApiKeyContractTest {
         val stub = feature(yaml = inlineCookieSpec).loadInlineExamplesAsStub().single().value
 
         assertThat(stub.resolveOriginalRequest()?.getHeader("Cookie")).isEqualTo("session=inline; theme=dark; session=duplicate")
+    }
+
+    @Test
+    fun `programmatic mocks skip inline expectations for a standalone cookie alternative`() {
+        val alternativeSpec = inlineCookieSpec.replace("- SessionAuth: []", "- SessionAuth: []\n  - ClientAuth: []")
+
+        val stubs = feature(yaml = alternativeSpec).loadInlineExamplesAsStub()
+
+        assertThat(stubs.map { it.value.resolveOriginalRequest()?.getHeader("X-Client-Key") }).containsExactly("configured-client")
     }
 
     @ParameterizedTest

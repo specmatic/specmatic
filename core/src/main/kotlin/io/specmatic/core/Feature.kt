@@ -276,6 +276,7 @@ data class Feature(
 
     fun loadInlineExamplesAsStub(): List<ReturnValue<HttpStubData>> {
         return this.inlineNamedStubs.mapNotNull { namedStub ->
+            if (namedStub.stub.request.metadata.skipInlineMockExample) return@mapNotNull null
             val exampleName = namedStub.name
             val stub = namedStub.stub.updateRequest(namedStub.stub.request.restoreInlineMockCookies())
             try {
@@ -582,7 +583,7 @@ data class Feature(
         val scenarioSequence = getMatchingAndSortedScenarios(httpRequest, scenarios).asSequence()
 
         return scenarioSequence.zip(scenarioSequence.map {
-            it.matches(httpRequest, DefaultMismatchMessages)
+            it.forMockServing().matches(httpRequest, DefaultMismatchMessages)
         })
     }
 

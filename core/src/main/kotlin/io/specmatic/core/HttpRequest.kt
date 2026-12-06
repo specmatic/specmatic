@@ -44,6 +44,7 @@ data class HttpRequestMetadata(
     val securityQueryParamNames: Set<String> = emptySet(),
     val securityCookieNames: Set<String> = emptySet(),
     internal val authoredCookieHeader: Pair<String, String>? = null,
+    internal val skipInlineMockExample: Boolean = false,
 )
 
 data class HttpRequest(
