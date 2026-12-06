@@ -1,5 +1,7 @@
 package io.specmatic.core
 import io.ktor.util.*
+import io.specmatic.conversions.APIKeyInCookieSecurityScheme
+import io.specmatic.conversions.CompositeSecurityScheme
 import io.specmatic.conversions.NoSecurityScheme
 import io.specmatic.conversions.OpenAPISecurityScheme
 import io.specmatic.conversions.OptionalBodyPattern
@@ -932,13 +934,14 @@ data class HttpRequestPattern(
                                         undeclaredRequestVariantMetadata = undeclaredRequestVariantMetadata
                                     )
 
+                                    val patternWithCookies = withAuthoredCookieHeader(newRequestPattern, row)
                                     val schemeInRow = securitySchemes.find { it.isInRow(row) }
 
                                     if (schemeInRow != null) {
-                                        listOf(schemeInRow.addTo(newRequestPattern, row)).asSequence()
+                                        sequenceOf(schemeInRow.addTo(patternWithCookies, row))
                                     } else {
                                         securitySchemes.asSequence().map {
-                                            newRequestPattern.copy(securitySchemes = listOf(it))
+                                            patternWithCookies.copy(securitySchemes = listOf(it))
                                         }
                                     }.map { requestPattern ->
                                         val requestValueDetails = listOf(
@@ -1124,9 +1127,28 @@ data class HttpRequestPattern(
     private fun Sequence<ReturnValue<HttpRequestPattern>>.withSecuritySchemeElseFirst(row: Row, scheme: OpenAPISecurityScheme?): Sequence<ReturnValue<HttpRequestPattern>> {
         return this.map {
             it.ifValue { requestPattern ->
-                scheme?.addTo(requestPattern, row) ?: requestPattern.copy(securitySchemes = listOf(securitySchemes.first()))
+                val patternWithCookies = withAuthoredCookieHeader(requestPattern, row)
+                scheme?.addTo(patternWithCookies, row) ?: patternWithCookies.copy(securitySchemes = listOf(securitySchemes.first()))
             }
         }
+    }
+
+    private fun withAuthoredCookieHeader(requestPattern: HttpRequestPattern, row: Row): HttpRequestPattern {
+        val example = row.requestExample ?: return requestPattern
+        if (!hasCookieSecurity() || headersPattern.pattern.getCaseInsensitiveCheckOptional(COOKIE_HEADER) != null) return requestPattern
+
+        val authoredCookie = example.withoutCookies(example.metadata.securityCookieNames).getHeader(COOKIE_HEADER)
+        val otherHeaders = requestPattern.headersPattern.pattern.minusCaseInsensitive(COOKIE_HEADER)
+        val headers = if (authoredCookie == null) otherHeaders else otherHeaders + (COOKIE_HEADER to ExactValuePattern(StringValue(authoredCookie)))
+        return requestPattern.copy(headersPattern = requestPattern.headersPattern.copy(pattern = headers))
+    }
+
+    private fun hasCookieSecurity(): Boolean = securitySchemes.any { it.includesCookieSecurity() }
+
+    private fun OpenAPISecurityScheme.includesCookieSecurity(): Boolean = when (this) {
+        is APIKeyInCookieSecurityScheme -> true
+        is CompositeSecurityScheme -> schemes.any { it.includesCookieSecurity() }
+        else -> false
     }
 
     fun addPathParamsToRows(requestPath: String, row: Row, resolver: Resolver): Row {
@@ -1259,9 +1281,14 @@ data class HttpRequestPattern(
     }
 
     private fun withoutSecuritySchemes(request: HttpRequest): HttpRequest {
-        return securitySchemes.fold(request) { req, securityScheme ->
+        val sanitized = securitySchemes.fold(request) { req, securityScheme ->
             securityScheme.removeParam(req)
         }
+
+        val declaredCookieHeader = headersPattern.pattern.getCaseInsensitiveCheckOptional(COOKIE_HEADER)
+        val originalCookie = request.headers.getCaseInsensitive(COOKIE_HEADER)
+        if (declaredCookieHeader == null || originalCookie == null || !hasCookieSecurity()) return sanitized
+        return sanitized.copy(headers = sanitized.headers.minusCaseInsensitive(COOKIE_HEADER) + originalCookie.toPair())
     }
 
     fun resolveSubstitutions(substitution: Substitution, request: HttpRequest, resolver: Resolver): ReturnValue<HttpRequest> {

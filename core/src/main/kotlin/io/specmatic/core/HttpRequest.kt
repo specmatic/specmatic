@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets
 const val FORM_FIELDS_JSON_KEY = "form-fields"
 const val MULTIPART_FORMDATA_JSON_KEY = "multipart-formdata"
 const val URL_PATH_DELIMITER = "/"
+internal const val COOKIE_HEADER = "Cookie"
 
 fun urlToQueryParams(uri: URI): Map<String, String> {
     if (uri.query == null)
@@ -40,7 +41,8 @@ fun urlToQueryParams(uri: URI): Map<String, String> {
 
 data class HttpRequestMetadata(
     val securityHeaderNames: Set<String> = emptySet(),
-    val securityQueryParamNames: Set<String> = emptySet()
+    val securityQueryParamNames: Set<String> = emptySet(),
+    val securityCookieNames: Set<String> = emptySet()
 )
 
 data class HttpRequest(
@@ -409,6 +411,36 @@ data class HttpRequest(
         )
     }
 
+    internal fun cookieValue(name: String): String? =
+        cookiePairs().firstOrNull { it.cookieName() == name }?.substringAfter('=')?.trim()
+
+    internal fun withSecurityCookie(name: String, value: String, generated: Boolean = true): HttpRequest {
+        val updatedNames = if (generated) metadata.securityCookieNames + name else metadata.securityCookieNames - name
+        val pairs = cookiePairs().filterNot { it.cookieName() == name } + "$name=$value"
+        return withCookiePairs(pairs).copy(metadata = metadata.copy(securityCookieNames = updatedNames))
+    }
+
+    internal fun withoutCookies(names: Set<String>): HttpRequest {
+        if (names.isEmpty()) return this
+        val pairs = cookiePairs()
+        val remaining = pairs.filterNot { it.cookieName() in names }
+        return if (remaining.size == pairs.size) this else withCookiePairs(remaining)
+    }
+
+    private fun withCookiePairs(pairs: List<String>): HttpRequest {
+        val header = headers.getCaseInsensitive(COOKIE_HEADER)?.key ?: COOKIE_HEADER
+        val otherHeaders = headers.filterKeys { !it.equals(COOKIE_HEADER, ignoreCase = true) }
+        return copy(headers = if (pairs.isEmpty()) otherHeaders else otherHeaders + (header to pairs.joinToString("; ")))
+    }
+
+    private fun cookiePairs(): List<String> = headers.entries
+        .filter { it.key.equals(COOKIE_HEADER, ignoreCase = true) }
+        .flatMap { it.value.split(';') }
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+
+    private fun String.cookieName(): String? = takeIf { '=' in it }?.substringBefore('=')?.trim()
+
     internal fun withoutSpecmaticGeneratedSecurityParameters(): HttpRequest {
         val generatedSecurityHeaderNames = metadata.securityHeaderNames
         val generatedSecurityQueryParamNames = metadata.securityQueryParamNames
@@ -421,7 +453,7 @@ data class HttpRequest(
                     queryParamName in generatedSecurityQueryParamNames
                 }
             )
-        )
+        ).withoutCookies(metadata.securityCookieNames)
     }
 
     fun expectedResponseCode(): Int? {

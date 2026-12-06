@@ -9,6 +9,7 @@ import io.specmatic.core.utilities.exceptionCauseMessage
 import io.specmatic.core.value.Value
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.core.value.NullValue
+import io.specmatic.core.value.StringValue
 import io.specmatic.mock.ScenarioStub
 import io.specmatic.stub.HttpStub
 import io.specmatic.stub.createStubFromContracts
@@ -836,21 +837,30 @@ Background:
   Given openapi openapi/unsupported-authentication.yaml
         """.trimIndent(), sourceSpecPath
                 )
-            }.also { assertThat(exceptionCauseMessage(it)).contains("Specmatic only supports oauth2, openIdConnect, bearer, basic, and api key authentication (header, query) security schemes at the moment") }
+            }.also { assertThat(exceptionCauseMessage(it)).contains("Specmatic only supports oauth2, openIdConnect, bearer, basic, and api key authentication (header, query, cookie) security schemes at the moment") }
         }
 
         @Test
-        fun `should throw not supported error when a non-query-or-header API security scheme is defined`() {
-            assertThrows<ContractException> {
-                parseGherkinStringToFeature(
-                    """
-Feature: Hello world
-
-Background:
-  Given openapi openapi/apiKeyAuthCookie.yaml
-        """.trimIndent(), sourceSpecPath
+        fun `should send the configured API key in the named cookie`() {
+            val feature = parseContractFileToFeature(
+                "./src/test/resources/openapi/apiKeyAuthCookie.yaml",
+                securityConfiguration = SecurityConfiguration(
+                    OpenAPI = OpenAPISecurityConfiguration(
+                        securitySchemes = mapOf(
+                            "ApiKeyCookieHeader" to APIKeySecuritySchemeConfiguration("apiKey", "configured-session")
+                        )
+                    )
                 )
-            }.also { assertThat(exceptionCauseMessage(it)).contains("Specmatic only supports oauth2, openIdConnect, bearer, basic, and api key authentication (header, query) security schemes at the moment") }
+            )
+
+            val result = feature.generateContractTests().single().runTest(object : TestExecutor {
+                override fun execute(request: HttpRequest): HttpResponse {
+                    assertThat(request.getHeader("Cookie")).isEqualTo("AUTH_TOKEN=configured-session")
+                    return HttpResponse(200, mapOf(CONTENT_TYPE to "application/json"), StringValue("success"))
+                }
+            }).result
+
+            assertThat(result).isInstanceOf(Result.Success::class.java)
         }
 
         @Test

@@ -2790,6 +2790,12 @@ class OpenApiSpecification(
                 name = securityScheme.name,
                 schemeName = schemeName,
             )
+
+            if (securityScheme.`in` == SecurityScheme.In.COOKIE) return APIKeyInCookieSecurityScheme(
+                apiKey = apiKey,
+                name = securityScheme.name,
+                schemeName = schemeName,
+            )
         }
 
         if (securityScheme.type == SecurityScheme.Type.HTTP && normalizedScheme == BASIC_SECURITY_SCHEME) {
@@ -2797,7 +2803,7 @@ class OpenApiSpecification(
         }
 
         collectorContext.record(
-            message = "Specmatic only supports oauth2, openIdConnect, bearer, basic, and api key authentication (header, query) security schemes at the moment, ignoring this scheme",
+            message = "Specmatic only supports oauth2, openIdConnect, bearer, basic, and api key authentication (header, query, cookie) security schemes at the moment, ignoring this scheme",
             ruleViolation = OpenApiLintViolations.UNSUPPORTED_FEATURE
         )
         return null
