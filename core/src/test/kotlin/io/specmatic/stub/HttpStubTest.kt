@@ -4017,7 +4017,7 @@ Then status 200
                         every { protocol } returns SpecmaticProtocol.HTTP
                     }
                 )
-                HttpStub(features = emptyList(), port = 0).use { stub ->
+                HttpStub(features = emptyList(), port = 0, specToStubBaseUrlMap = specToStubBaseUrlMap).use { stub ->
                     val result = stub.featuresAssociatedTo(
                         "http://localhost:${7070}",
                         features,
@@ -4100,7 +4100,7 @@ Then status 200
                 }
                 val features = listOf(feature1,feature2)
 
-                HttpStub(features = features, port = 0).use { stub ->
+                HttpStub(features = features, port = 0, specToStubBaseUrlMap = specToStubBaseUrlMap).use { stub ->
                     val result = stub.featuresAssociatedTo(
                         "http://localhost:8080",
                         features,
