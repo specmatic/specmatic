@@ -10,6 +10,7 @@ import io.specmatic.core.value.StringValue
 interface OpenAPISecurityScheme {
     val schemeName: String? get() = null
     val includesCookieSecurity: Boolean get() = false
+    val cookieSecurityNames: Set<String> get() = emptySet()
 
     fun matches(httpRequest: HttpRequest, resolver: Resolver): Result
     fun removeParam(httpRequest: HttpRequest): HttpRequest

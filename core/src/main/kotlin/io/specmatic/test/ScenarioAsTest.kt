@@ -19,6 +19,7 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.specmatic.core.pattern.HasValue
 import io.specmatic.core.pattern.ReturnFailure
 import io.specmatic.core.pattern.ReturnValue
+import io.specmatic.core.pattern.breadCrumb
 import io.specmatic.core.substitution.SubstitutionImpl
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.test.ContractTest.Companion.updateBasedOnResponseIfNegativeGeneration
@@ -63,6 +64,7 @@ data class ScenarioAsTest(
         data = scenario.exampleRow?.scenarioStub?.data ?: JSONObjectValue(),
         strictMode = feature.specmaticConfig.getTestStrictMode() ?: feature.strictMode
     ),
+    private val cookieStore: ContractTestCookieStore = ContractTestCookieStore(),
 ) : ContractTest {
     companion object {
         private var id: Value? = null
@@ -156,25 +158,73 @@ data class ScenarioAsTest(
         return this.copy(requestValidator = validator)
     }
 
-    private fun updateRequestAndValidate(httpRequest: HttpRequest, substitution: Substitution): ReturnValue<HttpRequest> {
+    private fun updateRequestAndValidate(
+        httpRequest: HttpRequest,
+        substitution: Substitution,
+        testExecutor: TestExecutor,
+    ): ReturnValue<HttpRequest> {
         val workflowUpdatedRequest = workflow.updateRequest(httpRequest, originalScenario)
-        val interceptor = interceptor ?: return HasValue(workflowUpdatedRequest)
-        val result = interceptor.updateRequest(
+        val originalPattern = originalScenario.httpRequestPattern
+        val baseRequest = workflowUpdatedRequest.withoutCookies(workflowUpdatedRequest.metadata.securityCookieNames)
+        val rawGeneratedCookies = workflowUpdatedRequest.metadata.cookieHeaderBeforeReplay ?: baseRequest.cookieHeaders()
+        val mutatesRawCookieHeader = scenario.isNegative &&
+            !originalPattern.matchesDeclaredCookieHeader(rawGeneratedCookies, originalScenario.resolver)
+        val authoredHeader = scenario.exampleRow?.requestExample?.authoredCookieHeader()
+        val requestWithAuthoredCookies = when {
+            mutatesRawCookieHeader -> baseRequest.copy(headers = baseRequest.headers.minusCaseInsensitive(COOKIE_HEADER) + rawGeneratedCookies)
+            authoredHeader != null -> baseRequest.copy(headers = baseRequest.headers.minusCaseInsensitive(COOKIE_HEADER) + (COOKIE_HEADER to authoredHeader))
+            else -> baseRequest
+        }
+        val result = interceptor?.updateRequest(
             testScenario = scenario,
             substitution = substitution,
             originalScenario = originalScenario,
-            httpRequest = workflowUpdatedRequest,
+            httpRequest = requestWithAuthoredCookies,
         )
 
-        return when (result) {
-            InterceptResult.PassThrough -> HasValue(workflowUpdatedRequest)
-            is InterceptResult.Processed<HttpRequest> -> {
-                result.value.ifHasValue { (request) ->
-                    val result = requestValidator.validate(feature, scenario, originalScenario, request)
-                    result.toReturnValue(request)
+        val updatedRequest = when (result) {
+            null, InterceptResult.PassThrough -> {
+                val cookieHeaders = requestWithAuthoredCookies.cookieHeaders()
+                originalPattern.headersPattern.resolveSubstitutions(
+                    headers = cookieHeaders,
+                    substitution = substitution,
+                    resolver = originalScenario.resolver.updateLookupPath(BreadCrumb.PARAMETERS.value),
+                ).breadCrumb("REQUEST.PARAMETERS.HEADER").ifValue { resolvedHeaders ->
+                    requestWithAuthoredCookies.copy(
+                        headers = requestWithAuthoredCookies.headers.minusCaseInsensitive(COOKIE_HEADER) + resolvedHeaders
+                    )
                 }
             }
+            is InterceptResult.Processed<HttpRequest> -> result.value
         }
+        return updatedRequest.ifHasValue { (request) ->
+            val prepared = if (mutatesRawCookieHeader) request else replayCookies(request, workflowUpdatedRequest, testExecutor)
+            if (result !is InterceptResult.Processed) HasValue(prepared)
+            else requestValidator.validate(feature, scenario, originalScenario, prepared).toReturnValue(prepared)
+        }
+    }
+
+    private fun replayCookies(request: HttpRequest, generatedRequest: HttpRequest, testExecutor: TestExecutor): HttpRequest {
+        val fallbackPairs = generatedRequest.cookiePairs().filter { it.cookieName() in generatedRequest.metadata.securityCookieNames }
+        val livePairs = cookieStore.eligibleFor(testExecutor.requestUri(request))
+        val cookiePairs = request.cookiePairs()
+        val pairs = (cookiePairs + livePairs + fallbackPairs).distinctBy { it.cookieName() ?: it }
+        if (pairs == cookiePairs) return request
+
+        val originalHeaders = request.cookieHeaders()
+            .ifEmpty { generatedRequest.metadata.cookieHeaderBeforeReplay.orEmpty() }
+        val merged = request.withCookiePairs(pairs)
+        return merged.copy(metadata = merged.metadata.copy(cookieHeaderBeforeReplay = originalHeaders))
+    }
+
+    private fun HttpRequest.cookieHeaders(): Map<String, String> =
+        headers.filterKeys { it.equals(COOKIE_HEADER, ignoreCase = true) }
+
+    private fun executeAndRecordCookies(testExecutor: TestExecutor, request: HttpRequest): HttpResponse {
+        val uri = testExecutor.requestUri(request)
+        val response = testExecutor.execute(request)
+        if (uri != null) cookieStore.record(uri, response)
+        return response
     }
 
     private fun updateSubstitutionWithResponse(scenario: Scenario, substitution: Substitution, httpResponse: HttpResponse): ReturnValue<Substitution> {
@@ -212,7 +262,7 @@ data class ScenarioAsTest(
 
             val requestSubstitution = beforeFixtureExecutionResult.updatedSubstitution
             val generatedRequest = testScenario.generateHttpRequest(flagsBased)
-            val updatedRequest = updateRequestAndValidate(httpRequest = generatedRequest, substitution = requestSubstitution)
+            val updatedRequest = updateRequestAndValidate(generatedRequest, requestSubstitution, testExecutor)
 
             val request = when (updatedRequest) {
                 !is ReturnFailure -> {
@@ -228,7 +278,7 @@ data class ScenarioAsTest(
             }
 
             testExecutor.preExecuteScenario(testScenario, request)
-            val immediateResponse = testExecutor.execute(request)
+            val immediateResponse = executeAndRecordCookies(testExecutor, request)
 
             val responseHandler = immediateResponse.getResponseHandlerIfExists()
             val (responseForTestResult, terminalResponse) = when (responseHandler) {
@@ -237,7 +287,10 @@ data class ScenarioAsTest(
                     terminalResponse = immediateResponse,
                 )
                 else -> {
-                    val client = if (testExecutor is LegacyHttpClient) testExecutor.copy() else testExecutor
+                    val delegate = if (testExecutor is LegacyHttpClient) testExecutor.copy() else testExecutor
+                    val client = object : TestExecutor by delegate {
+                        override fun execute(request: HttpRequest): HttpResponse = executeAndRecordCookies(delegate, request)
+                    }
                     when (val handlerResult = responseHandler.handle(request, immediateResponse, scenario, client)) {
                         is ResponseHandlingResult.Continue -> ResponsesAfterHandling(
                             responseForTestResult = handlerResult.responseForTestResultOverride ?: immediateResponse,
@@ -380,13 +433,16 @@ data class ScenarioAsTest(
             else -> scenarioStub.afterFixtures
         }
 
-        return ServiceLoader.load(OpenAPIFixtureExecutor::class.java).firstOrNull()?.execute(
+        return ServiceLoader.load(OpenAPIFixtureExecutor::class.java).firstOrNull()?.executeWithHttpResponseObserver(
             id = id,
             fixtures = fixtures,
             substitution = substitution,
             executionMetadata = fixtureExecutionMetadata,
             fixtureDiscriminatorKey = fixtureDiscriminatorKey,
             data = scenarioStub.data,
+            onHttpResponse = { uri, response ->
+                if (fixtureDiscriminatorKey == BEFORE_FIXTURE_DISCRIMINATOR_KEY) cookieStore.record(uri, response)
+            },
         ) ?: FixtureExecutionDetails(
             combinedResult = Result.Success(),
             updatedSubstitution = substitution

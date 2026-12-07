@@ -318,7 +318,13 @@ data class HttpRequestPattern(
 
     private fun matchHeaders(parameters: HeaderMatchParams): MatchingResult<Triple<HttpRequest, Resolver, List<Failure>>> {
         val (httpRequest, headersResolver, defaultResolver, failures) = parameters
-        return when (val result = this.headersPattern.matches(httpRequest.headers, headersResolver ?: defaultResolver)) {
+        val headers = when {
+            !declaresCookieHeader() -> httpRequest.headers.minusCaseInsensitive(COOKIE_HEADER)
+            httpRequest.metadata.cookieHeaderBeforeReplay != null ->
+                httpRequest.headers.minusCaseInsensitive(COOKIE_HEADER) + httpRequest.metadata.cookieHeaderBeforeReplay
+            else -> httpRequest.headers
+        }
+        return when (val result = this.headersPattern.matches(headers, headersResolver ?: defaultResolver)) {
             is Failure -> {
                 val failureReason = result.traverseFailureReason()
                 val breadCrumbResult = result.breadCrumb(BreadCrumb.PARAMETERS.value)
@@ -466,6 +472,28 @@ data class HttpRequestPattern(
     internal fun matchesExampleRequest(request: HttpRequest, resolver: Resolver): Result =
         undeclaredRequestVariant?.matchesUndeclaredRequest(request, resolver)
             ?: matches(request, resolver, resolver)
+
+    internal fun checkExampleCookieNames(request: HttpRequest, resolver: Resolver): Result {
+        if (declaresCookieHeader()) return Success()
+        val header = request.authoredCookieHeader() ?: return Success()
+        val names = securitySchemes.flatMap { it.cookieSecurityNames }.toSet()
+        val unexpected = header.split(';').map(String::trim).filter(String::isNotEmpty)
+            .filterNot { it.cookieName() in names }
+        return Result.fromFailures(unexpected.map { pair ->
+            Failure(
+                breadCrumb = "REQUEST.PARAMETERS.HEADER.$COOKIE_HEADER",
+                message = resolver.mismatchMessages.unexpectedKey("cookie", pair.cookieName() ?: pair),
+            )
+        })
+    }
+
+    internal fun matchesDeclaredCookieHeader(headers: Map<String, String>, resolver: Resolver): Boolean {
+        val cookie = headersPattern.pattern.getCaseInsensitiveCheckOptional(COOKIE_HEADER) ?: return true
+        return HttpHeadersPattern(pattern = mapOf(cookie.toPair())).matches(headers, resolver).isSuccess()
+    }
+
+    private fun declaresCookieHeader(): Boolean =
+        headersPattern.pattern.getCaseInsensitiveCheckOptional(COOKIE_HEADER) != null
 
     internal fun exampleRequestBelongsToPattern(
         request: HttpRequest,
@@ -804,9 +832,13 @@ data class HttpRequestPattern(
     }
 
     private fun HttpRequest.generateAndUpdateSecuritySchemes(resolver: Resolver): HttpRequest {
-        return securitySchemes.fold(this) { request, securityScheme ->
+        val secured = securitySchemes.fold(this) { request, securityScheme ->
             securityScheme.addTo(request, resolver.updateLookupPath(BreadCrumb.PARAMETERS.value))
         }
+        if (!declaresCookieHeader() || secured.metadata.securityCookieNames.isEmpty()) return secured
+
+        val originalCookieHeader = headers.filterKeys { it.equals(COOKIE_HEADER, ignoreCase = true) }
+        return secured.copy(metadata = secured.metadata.copy(cookieHeaderBeforeReplay = originalCookieHeader))
     }
 
     private fun HttpRequest.generateAndUpdateMultiPartData(resolver: Resolver): HttpRequest {
@@ -932,14 +964,13 @@ data class HttpRequestPattern(
                                         undeclaredRequestVariantMetadata = undeclaredRequestVariantMetadata
                                     )
 
-                                    val patternWithCookies = withExampleCookiesBeforeSecurityInjection(newRequestPattern, row)
                                     val schemeInRow = securitySchemes.find { it.isInRow(row) }
 
                                     if (schemeInRow != null) {
-                                        sequenceOf(schemeInRow.addTo(patternWithCookies, row))
+                                        sequenceOf(schemeInRow.addTo(newRequestPattern, row))
                                     } else {
                                         securitySchemes.asSequence().map {
-                                            patternWithCookies.copy(securitySchemes = listOf(it))
+                                            newRequestPattern.copy(securitySchemes = listOf(it))
                                         }
                                     }.map { requestPattern ->
                                         val requestValueDetails = listOf(
@@ -1125,20 +1156,9 @@ data class HttpRequestPattern(
     private fun Sequence<ReturnValue<HttpRequestPattern>>.withSecuritySchemeElseFirst(row: Row, scheme: OpenAPISecurityScheme?): Sequence<ReturnValue<HttpRequestPattern>> {
         return this.map {
             it.ifValue { requestPattern ->
-                val patternWithCookies = withExampleCookiesBeforeSecurityInjection(requestPattern, row)
-                scheme?.addTo(patternWithCookies, row) ?: patternWithCookies.copy(securitySchemes = listOf(securitySchemes.first()))
+                scheme?.addTo(requestPattern, row) ?: requestPattern.copy(securitySchemes = listOf(securitySchemes.first()))
             }
         }
-    }
-
-    private fun withExampleCookiesBeforeSecurityInjection(requestPattern: HttpRequestPattern, row: Row): HttpRequestPattern {
-        val example = row.requestExample ?: return requestPattern
-        if (!hasCookieSecurity() || headersPattern.pattern.getCaseInsensitiveCheckOptional(COOKIE_HEADER) != null) return requestPattern
-
-        val authoredCookie = example.withoutCookies(example.metadata.securityCookieNames).getHeader(COOKIE_HEADER)
-        val otherHeaders = requestPattern.headersPattern.pattern.minusCaseInsensitive(COOKIE_HEADER)
-        val headers = if (authoredCookie == null) otherHeaders else otherHeaders + (COOKIE_HEADER to ExactValuePattern(StringValue(authoredCookie)))
-        return requestPattern.copy(headersPattern = requestPattern.headersPattern.copy(pattern = headers))
     }
 
     private fun hasCookieSecurity(): Boolean = securitySchemes.any { it.includesCookieSecurity }

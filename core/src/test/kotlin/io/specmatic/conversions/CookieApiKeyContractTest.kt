@@ -1,5 +1,6 @@
 package io.specmatic.conversions
 
+import com.sun.net.httpserver.HttpServer
 import io.specmatic.core.APIKeySecuritySchemeConfiguration
 import io.specmatic.core.Feature
 import io.specmatic.core.HttpRequest
@@ -10,12 +11,15 @@ import io.specmatic.core.Result
 import io.specmatic.core.SecurityConfiguration
 import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.parseContractFileToFeature
+import io.specmatic.core.pattern.parsedJSONObject
+import io.specmatic.core.substitution.SubstitutionImpl
 import io.specmatic.core.utilities.ContractPathData
 import io.specmatic.core.value.EmptyString
 import io.specmatic.mock.ScenarioStub
 import io.specmatic.stub.FeatureStubsResult
 import io.specmatic.stub.HttpStub
 import io.specmatic.stub.loadContractStubsFromFilesAsResults
+import io.specmatic.test.ScenarioAsTest
 import io.specmatic.test.TestExecutor
 import io.specmatic.testPort
 import org.assertj.core.api.Assertions.assertThat
@@ -24,6 +28,8 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.URI
 
 class CookieApiKeyContractTest {
     @TempDir
@@ -34,6 +40,21 @@ class CookieApiKeyContractTest {
         val requests = runTests(feature(sessionKey = null))
 
         assertThat(requests.single().cookiePairs()).singleElement().asString().matches("session=[^;=]+")
+    }
+
+    @Test
+    fun `uses the security scheme environment credential before generating a fallback`() {
+        val schemeName = "ReplayTestSessionAuth"
+        val previousValue = System.getProperty(schemeName)
+        System.setProperty(schemeName, "environment-session")
+        try {
+            val environmentSpec = spec.replace("SessionAuth", schemeName)
+            assertThat(runTests(feature(yaml = environmentSpec, sessionKey = null)).single().cookiePairs())
+                .containsExactly("session=environment-session")
+        } finally {
+            if (previousValue == null) System.clearProperty(schemeName)
+            else System.setProperty(schemeName, previousValue)
+        }
     }
 
     @Test
@@ -101,10 +122,10 @@ class CookieApiKeyContractTest {
     }
 
     @Test
-    fun `replaces the inline auth cookie while retaining other cookies`() {
+    fun `keeps the inline auth cookie while retaining other cookies`() {
         val requests = runTests(feature(yaml = inlineCookieSpec), response = { HttpResponse.ok("ok") })
 
-        assertThat(requests.single().cookiePairs()).containsExactlyInAnyOrder("theme=dark", "session=configured-session")
+        assertThat(requests.single().cookiePairs()).containsExactlyInAnyOrder("theme=dark", "session=inline")
     }
 
     @Test
@@ -124,7 +145,7 @@ class CookieApiKeyContractTest {
     @ValueSource(ints = [200, 401])
     fun `keeps the auth cookie supplied by an external example`(status: Int) {
         val session = if (status == 401) "expired-session" else "example-session=="
-        externalExample(status, """{"cookie":"theme=dark; session=$session; session=duplicate"}""")
+        externalExample(status, """{"cookie":"session=$session; session=duplicate"}""")
 
         val requests = runTests(feature()) { request ->
             val responseStatus = if ("session=expired-session" in request.cookiePairs()) 401 else 200
@@ -132,17 +153,17 @@ class CookieApiKeyContractTest {
         }
 
         val exampleRequest = requests.single { it.expectedResponseCode() == status }
-        assertThat(exampleRequest.cookiePairs()).containsExactlyInAnyOrder("theme=dark", "session=$session")
+        assertThat(exampleRequest.cookiePairs()).containsExactlyInAnyOrder("session=$session")
     }
 
     @Test
     fun `adds the configured credential to an explicit 401 example that omits the auth cookie`() {
-        externalExample(401, """{"Cookie":"theme=dark"}""")
+        externalExample(401, """{}""")
 
         val requests = runTests(feature())
 
         val exampleRequest = requests.single { it.expectedResponseCode() == 401 }
-        assertThat(exampleRequest.cookiePairs()).containsExactlyInAnyOrder("theme=dark", "session=configured-session")
+        assertThat(exampleRequest.cookiePairs()).containsExactly("session=configured-session")
     }
 
     @Test
@@ -157,16 +178,16 @@ class CookieApiKeyContractTest {
     }
 
     @Test
-    fun `replaces a partial combined requirement just like a header API key`() {
+    fun `keeps a partial cookie credential and preserves header API key precedence`() {
         val headerSpec = combinedSpec.replace("in: cookie\n      name: session", "in: header\n      name: X-Session-Key")
         externalExample(200, """{"X-Session-Key":"example-session"}""")
         val headerRequest = runTests(feature(yaml = headerSpec)).single()
         assertThat(headerRequest.getHeader("X-Session-Key")).isEqualTo("configured-session")
         assertThat(headerRequest.getHeader("X-Client-Key")).isEqualTo("configured-client")
 
-        externalExample(200, """{"Cookie":"theme=dark; session=example-session"}""")
+        externalExample(200, """{"Cookie":"session=example-session"}""")
         val cookieRequest = runTests(feature(yaml = combinedSpec)).single()
-        assertThat(cookieRequest.cookiePairs()).containsExactlyInAnyOrder("theme=dark", "session=configured-session")
+        assertThat(cookieRequest.cookiePairs()).containsExactly("session=example-session")
         assertThat(cookieRequest.getHeader("X-Client-Key")).isEqualTo("configured-client")
     }
 
@@ -217,11 +238,140 @@ class CookieApiKeyContractTest {
         }
     }
 
+    @Test
+    fun `preserves negative mutations of a declared raw Cookie header`() {
+        val cookieSpec = inlineCookieSpec.replace(
+            "schema: {type: string}\n          examples:",
+            "required: true\n          schema: {type: string, enum: ['theme=dark']}\n          examples:",
+        ).replace("session=inline; theme=dark; session=duplicate", "theme=dark")
+        val requests = runTests(feature(yaml = cookieSpec).enableGenerativeTesting()) { request ->
+            if (request.cookiePairs().contains("theme=dark")) HttpResponse.ok("ok")
+            else HttpResponse(status = 400, body = EmptyString)
+        }
+
+        assertThat(requests.filter { it.expectedResponseCode() == 400 }).isNotEmpty().allSatisfy { request ->
+            assertThat(request.cookiePairs()).doesNotContain("theme=dark")
+        }
+    }
+
+    @Test
+    fun `replays response cookies by name and isolates generated batches`() {
+        externalExample(401, """{"Cookie":"session=expired-session"}""")
+        val feature = feature(yaml = specWithLogin())
+        val requests = runTests(feature) { request ->
+            when (request.path) {
+                "/login" -> HttpResponse(
+                    status = 200,
+                    headers = mapOf("Set-Cookie" to "session=issued; Path=/~~theme=dark; Path=/"),
+                    body = EmptyString,
+                )
+                else -> HttpResponse(status = request.expectedResponseCode()!!, body = EmptyString)
+            }
+        }
+
+        assertThat(requests.first().path).isEqualTo("/login")
+        assertThat(requests.single { it.path == "/data" && it.expectedResponseCode() == 200 }.cookiePairs())
+            .containsExactlyInAnyOrder("session=issued", "theme=dark")
+        assertThat(requests.single { it.expectedResponseCode() == 401 }.cookiePairs())
+            .containsExactlyInAnyOrder("session=expired-session", "theme=dark")
+        assertThat(runTests(feature).single { it.path == "/data" && it.expectedResponseCode() == 200 }.cookiePairs())
+            .containsExactly("session=configured-session")
+    }
+
+    @Test
+    fun `allows live extra cookies and rejects undeclared example cookies`() {
+        externalExample(401, """{"Cookie":"theme=dark"}""")
+        val feature = feature()
+        val publicScenario = feature(yaml = spec.replace("    get:", "    get:\n      security: []")).scenarios.first()
+        val request = HttpRequest(method = "GET", path = "/data", headers = mapOf("Cookie" to "theme=dark"))
+
+        assertThat(publicScenario.matches(request)).isInstanceOf(Result.Success::class.java)
+        assertThat(feature.validateAndFilterExamples().second).isInstanceOf(Result.Failure::class.java)
+    }
+
+    @Test
+    fun `resolves a cookie pair from external example data`() {
+        val lookup = "\$(lookup.sessions[user].credential)"
+        externalExample(200, """{"Cookie":"session=$lookup"}""", """"lookup":{"sessions":{"*":{"credential":"resolved"}}},""")
+
+        assertThat(runTests(feature()).single().cookiePairs()).containsExactly("session=resolved")
+    }
+
+    @Test
+    fun `resolves inline cookie pairs through header substitution`() {
+        val lookup = "\$(lookup.sessions[user].credential)"
+        val inlineSpec = inlineCookieSpec.replace("session=inline", "session=$lookup")
+        val inlineTest = feature(yaml = inlineSpec).generateContractTests().single() as ScenarioAsTest
+        val data = parsedJSONObject("""{"lookup":{"sessions":{"*":{"credential":"resolved"}}}}""")
+        val test = inlineTest.copy(substitution = SubstitutionImpl.empty(data))
+
+        val result = test.runTest(object : TestExecutor {
+            override fun execute(request: HttpRequest): HttpResponse = HttpResponse.ok("ok")
+        })
+
+        assertThat(result.result.isSuccess()).isTrue()
+        assertThat(result.request?.cookiePairs()).containsExactlyInAnyOrder("session=resolved", "theme=dark")
+    }
+
+    @Test
+    fun `validates the authored raw header independently of named security`() {
+        val rawCookieSpec = inlineCookieSpec.replace(
+            "schema: {type: string}\n          examples:",
+            "schema: {type: string, enum: ['theme=dark']}\n          examples:",
+        ).replace("session=inline; theme=dark; session=duplicate", "theme=dark")
+        val validFeature = feature(yaml = rawCookieSpec)
+        val invalidFeature = feature(yaml = rawCookieSpec.replace("value: \"theme=dark\"", "value: \"theme=light\""))
+
+        assertThat(validFeature.validateAndFilterExamples().second).isInstanceOf(Result.Success::class.java)
+        assertThat(invalidFeature.validateAndFilterExamples().second).isInstanceOf(Result.Failure::class.java)
+        assertThat(runTests(validFeature) { HttpResponse.ok("ok") }.single().cookiePairs())
+            .containsExactlyInAnyOrder("theme=dark", "session=configured-session")
+    }
+
+    @Test
+    fun `replays multiple Set-Cookie fields from the HTTP transport`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/login") { exchange ->
+            exchange.responseHeaders.add("Set-Cookie", "session=issued; Path=/")
+            exchange.responseHeaders.add("Set-Cookie", "theme=dark; Path=/")
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        server.createContext("/data") { exchange ->
+            val cookies = exchange.requestHeaders.getFirst("Cookie").orEmpty().split(';').map(String::trim)
+            val status = if (cookies.toSet() == setOf("session=issued", "theme=dark")) 200 else 400
+            exchange.sendResponseHeaders(status, -1)
+            exchange.close()
+        }
+        server.start()
+
+        try {
+            val batch = feature(yaml = specWithLogin()).generateContractTests()
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val results = batch.map { it.runTest(baseUrl, 5000).result }.toList()
+            assertThat(results).hasSize(2).allSatisfy { result ->
+                assertThat(result.isSuccess()).withFailMessage(result.toString()).isTrue()
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private fun specWithLogin(): String = spec.replace(
+            "paths:\n",
+            """paths:
+              |  /login:
+              |    post:
+              |      security: []
+              |      responses:
+              |        '200':
+              |          description: Signed in
+              |
+            """.trimMargin()
+        )
+
     private fun hasValidLimit(request: HttpRequest): Boolean =
         request.queryParams.paramPairs.any { (name, value) -> name == "limit" && value.toIntOrNull() != null }
-
-    private fun HttpRequest.cookiePairs(): List<String> =
-        getHeader("Cookie")?.split(';')?.map(String::trim).orEmpty()
 
     private fun feature(yaml: String = spec, sessionKey: String? = "configured-session"): Feature {
         val contract = directory.resolve("contract.yaml").apply { writeText(yaml) }
@@ -236,11 +386,12 @@ class CookieApiKeyContractTest {
         ).loadExternalisedExamples()
     }
 
-    private fun externalExample(status: Int, headers: String) {
+    private fun externalExample(status: Int, headers: String, additionalFields: String = "") {
         val examples = directory.resolve("examples").apply { mkdirs() }
         examples.resolve("session.json").writeText(
             """
             {
+              $additionalFields
               "http-request": {"method":"GET", "path":"/data", "headers":$headers},
               "http-response": {"status":$status}
             }
@@ -254,6 +405,8 @@ class CookieApiKeyContractTest {
     ): List<HttpRequest> {
         val requests = mutableListOf<HttpRequest>()
         val results = feature.executeTests(object : TestExecutor {
+            override fun requestUri(request: HttpRequest): URI = URI(request.getURL("https://api.example.org"))
+
             override fun execute(request: HttpRequest): HttpResponse {
                 requests.add(request)
                 return response(request)

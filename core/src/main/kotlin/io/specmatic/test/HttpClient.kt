@@ -49,8 +49,10 @@ data class HttpClient(
     private val httpInteractionsLog: HttpInteractionsLog = HttpInteractionsLog()
 ) : TestExecutor, AutoCloseable {
 
+    override fun requestUri(request: HttpRequest): URI = URI(request.getURL(baseURL))
+
     override fun execute(request: HttpRequest): HttpResponse {
-        val url = URI(request.getURL(baseURL)).toURL()
+        val url = requestUri(request).toURL()
 
         val requestWithFileContent = request.loadFileContentIntoParts()
         httpLogMessage.logStartRequestTime()
@@ -127,6 +129,8 @@ data class LegacyHttpClient(
     val prettyPrint: Boolean = true,
     val keyData: KeyData? = null,
 ) : TestExecutor {
+
+    override fun requestUri(request: HttpRequest): URI = URI(request.getURL(baseURL))
 
     override fun execute(request: HttpRequest): HttpResponse {
         return HttpClient(baseURL, timeoutInMilliseconds, log, prettyPrint, keyData = keyData).use { it.execute(request) }

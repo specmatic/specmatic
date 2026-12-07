@@ -365,6 +365,10 @@ data class Scenario(
 
         val updatedScenario = newBasedOnAttributeSelectionFields(httpRequest.queryParams)
         val requestMatch = updatedScenario.matchesRequestForResponseStatus(httpRequest, httpResponse.status, updatedResolver)
+            .let { result ->
+                if (result.isSuccess()) updatedScenario.httpRequestPattern.checkExampleCookieNames(httpRequest, updatedResolver)
+                else result
+            }
 
         val fieldsSelected = fieldsToBeMadeMandatoryBasedOnAttributeSelection(httpRequest.queryParams)
         if (fieldsSelected.isNotEmpty()) {
@@ -452,6 +456,9 @@ data class Scenario(
 
         return scenarioBreadCrumb(this) {
             attempt {
+                val cookieNamesResult = row.requestExample?.let { httpRequestPattern.checkExampleCookieNames(it, resolver) }
+                if (cookieNamesResult is Result.Failure) return@attempt sequenceOf(HasFailure(cookieNamesResult))
+
                 val undeclaredVariantScenario = scenarioFromUndeclaredRequestExample(
                     row = row,
                     resolver = resolver,
@@ -526,7 +533,7 @@ data class Scenario(
         return runCatching {
             val data = row.scenarioStub?.data ?: JSONObjectValue()
             val updatedResolver = resolver.copy(isNegative = isA4xxScenario())
-            val filledInResolvedRequest = Pipeline.from(row.requestExample)
+            val filledInResolvedRequest = Pipeline.from(row.requestExample.withAuthoredCookieHeader())
                 .then { httpRequestPattern.resolveTemplates(updatedResolver, it, data) }
                 .then { HasValue(httpRequestPattern.fillInTheBlanks(it, updatedResolver)) }
                 .run()
@@ -660,9 +667,11 @@ data class Scenario(
 
     private fun validateRequestExample(row: Row, resolverForExample: Resolver): Result {
         if (row.requestExample != null) {
+            val cookieNamesResult = httpRequestPattern.checkExampleCookieNames(row.requestExample, resolverForExample)
+            if (cookieNamesResult is Result.Failure) return cookieNamesResult.updateScenario(this)
             val specialized = withAdditionalSOAPHeaders(request = row.requestExample)
             val resolvedRequest = specialized.httpRequestPattern.resolveTemplates(
-                request = row.requestExample,
+                request = row.requestExample.withAuthoredCookieHeader(),
                 resolver = resolverForExample,
                 resolutionMode = MatcherResolutionMode.LOAD_TIME,
                 data = row.scenarioStub?.data ?: JSONObjectValue(),

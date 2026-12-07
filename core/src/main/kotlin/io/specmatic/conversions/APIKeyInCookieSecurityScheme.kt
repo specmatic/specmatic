@@ -16,6 +16,7 @@ data class APIKeyInCookieSecurityScheme(
     override val schemeName: String? = null,
 ) : OpenAPISecurityScheme {
     override val includesCookieSecurity: Boolean get() = true
+    override val cookieSecurityNames: Set<String> get() = setOf(name)
 
     override fun failIfInRequest(httpRequest: HttpRequest, resolver: Resolver): Result {
         if (!isInRequest(httpRequest, complete = true)) return Result.Success()
@@ -38,13 +39,13 @@ data class APIKeyInCookieSecurityScheme(
 
     override fun addTo(httpRequest: HttpRequest, resolver: Resolver): HttpRequest {
         val cookieResolver = resolver.updateLookupForParam(BreadCrumb.HEADER.value).updateLookupForParam(COOKIE_HEADER)
-        val value = apiKey ?: cookieResolver.generate(null, name, StringPattern()).toStringLiteral()
+        val value = apiKey?.takeIf(String::isNotEmpty) ?: cookieResolver.generate(null, name, StringPattern()).toStringLiteral()
         return httpRequest.withSecurityCookie(name, value)
     }
 
     override fun addTo(requestPattern: HttpRequestPattern, row: Row): HttpRequestPattern {
-        val cookie = cookieFromRow(row) ?: return requestPattern
-        return requestPattern.copy(securitySchemes = requestPattern.securitySchemes + copy(apiKey = cookie))
+        if (!isInRow(row)) return requestPattern
+        return requestPattern.copy(securitySchemes = requestPattern.securitySchemes + this)
     }
 
     override fun copyFromTo(originalRequest: HttpRequest, newHttpRequest: HttpRequest): HttpRequest {

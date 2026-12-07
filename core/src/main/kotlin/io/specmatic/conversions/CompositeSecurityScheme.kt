@@ -8,6 +8,7 @@ import io.specmatic.core.pattern.Row
 
 data class CompositeSecurityScheme(val schemes: List<OpenAPISecurityScheme>): OpenAPISecurityScheme {
     override val includesCookieSecurity: Boolean get() = schemes.any { it.includesCookieSecurity }
+    override val cookieSecurityNames: Set<String> get() = schemes.flatMap { it.cookieSecurityNames }.toSet()
 
     override fun failIfInRequest(httpRequest: HttpRequest, resolver: Resolver): Result {
         return Result.fromResults(results = schemes.map { it.failIfInRequest(httpRequest, resolver) })
