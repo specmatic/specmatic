@@ -34,6 +34,7 @@ Support OpenAPI security schemes declared as `type: apiKey` and `in: cookie` in 
 - Use existing security requirement handling for combined schemes, alternatives, inheritance, and operation overrides. A partially specified combined requirement follows existing composite injection behavior, which can replace a supplied component when filling the whole requirement.
 - An expected 401 only determines the response assertion. For example, an external example specifying an expired session can exercise rejection when it supplies the complete security requirement. Explicit 4xx tests continue to preserve supplied invalid request values through the existing contract-test path.
 - Generated negative tests retain the existing security selection behavior while mutating the request field under test. Cookie auth uses existing request logging and reporting behavior.
+- The shared OpenAPI loader and security matcher also recognize cookie API keys for mocks. When an inline mock example has a generated auth cookie, match its other cookie pairs without requiring that generated value, consistent with generated header API keys.
 
 ## Testing Decisions
 
@@ -47,7 +48,7 @@ Support OpenAPI security schemes declared as `type: apiKey` and `in: cookie` in 
 - Capturing or replaying session cookies across requests.
 - Ordinary OpenAPI cookie parameters and structured assertions on Set-Cookie response attributes.
 - Changes to query API key precedence or the introduction of a cross-scheme way to explicitly omit configured credentials.
-- Changes to Studio, mock serving, or logging and redaction policy.
+- Changes to Studio or logging and redaction policy.
 
 ## Further Notes
 

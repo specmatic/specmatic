@@ -234,7 +234,7 @@ data class Scenario(
             headersResolver
         }.disableOverrideUnexpectedKeyCheck()
 
-        return httpRequestPattern.forMockServing().matches(httpRequest, nonHeadersResolver, headersResolver).updateScenario(this)
+        return httpRequestPattern.matches(httpRequest, nonHeadersResolver, headersResolver).updateScenario(this)
     }
 
     fun generateHttpResponse(requestContext: Context = NoContext): HttpResponse =

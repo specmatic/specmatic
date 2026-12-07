@@ -37,18 +37,19 @@ class CookieApiKeyContractTest {
     }
 
     @Test
-    fun `programmatic stubs still serve a combined requirement using the header credential alone`() {
+    fun `programmatic stubs require both credentials in a combined requirement`() {
         val feature = feature(yaml = combinedSpec)
-        val request = HttpRequest(method = "GET", path = "/data", headers = mapOf("X-Client-Key" to "client"))
+        val headerOnly = HttpRequest(method = "GET", path = "/data", headers = mapOf("X-Client-Key" to "client"))
+        val complete = headerOnly.copy(headers = headerOnly.headers + ("Cookie" to "session=client-session"))
 
-        val (response, failures) = feature.stubResponse(request)
-
-        assertThat(response?.scenario?.status).withFailMessage(failures.report()).isEqualTo(200)
-        assertThat(feature.lookupResponse(request).status).isEqualTo(200)
+        assertThat(feature.stubResponse(headerOnly).first).isNull()
+        assertThat(feature.lookupResponse(headerOnly).status).isEqualTo(400)
+        assertThat(feature.stubResponse(complete).first?.scenario?.status).isEqualTo(200)
+        assertThat(feature.lookupResponse(complete).status).isEqualTo(200)
     }
 
     @Test
-    fun `non-lenient mock loading still reports the cookie security scheme as unsupported`() {
+    fun `non-lenient mock loading supports a cookie security scheme`() {
         val contract = directory.resolve("contract.yaml").apply { writeText(combinedSpec) }
 
         val result = loadContractStubsFromFilesAsResults(
@@ -57,9 +58,7 @@ class CookieApiKeyContractTest {
             SpecmaticConfig(),
         ).single()
 
-        assertThat(result).isInstanceOfSatisfying(FeatureStubsResult.Failure::class.java) {
-            assertThat(it.errorMessage).contains("api key authentication (header, query) security schemes")
-        }
+        assertThat(result).isInstanceOf(FeatureStubsResult.Success::class.java)
     }
 
     @ParameterizedTest
@@ -69,8 +68,8 @@ class CookieApiKeyContractTest {
             "        '400':\n          description: Bad request\n        '401':\n          description: Unauthorized",
             "        '201':\n          description: Matched example",
         )
-        val exampleRequest = HttpRequest(method = "GET", path = "/data", headers = mapOf("X-Client-Key" to "example-client"))
-        val fallbackRequest = exampleRequest.copy(headers = mapOf("X-Client-Key" to "other-client"))
+        val exampleRequest = HttpRequest(method = "GET", path = "/data", headers = mapOf("X-Client-Key" to "example-client", "Cookie" to "session=example-session"))
+        val fallbackRequest = exampleRequest.copy(headers = exampleRequest.headers + ("X-Client-Key" to "other-client"))
         val invalidRequest = exampleRequest.copy(headers = emptyMap())
         val example = ScenarioStub(request = exampleRequest, response = HttpResponse(status = 201, body = EmptyString))
 
@@ -109,19 +108,16 @@ class CookieApiKeyContractTest {
     }
 
     @Test
-    fun `programmatic mocks match the inline example using its authored cookie header`() {
-        val stub = feature(yaml = inlineCookieSpec).loadInlineExamplesAsStub().single().value
+    fun `strict mocks match inline examples with the auth cookie and preserve other cookie expectations`() {
+        HttpStub(feature(yaml = inlineCookieSpec), emptyList(), port = testPort(), strictMode = true).use { stub ->
+            val request = HttpRequest(method = "GET", path = "/data", headers = mapOf("Cookie" to "theme=dark; session=caller-session"))
+            val matching = stub.client.execute(request)
+            assertThat(matching.status).isEqualTo(200)
+            assertThat(matching.body.toStringLiteral()).isEqualTo("ok")
 
-        assertThat(stub.resolveOriginalRequest()?.getHeader("Cookie")).isEqualTo("session=inline; theme=dark; session=duplicate")
-    }
-
-    @Test
-    fun `programmatic mocks skip inline expectations for a standalone cookie alternative`() {
-        val alternativeSpec = inlineCookieSpec.replace("- SessionAuth: []", "- SessionAuth: []\n  - ClientAuth: []")
-
-        val stubs = feature(yaml = alternativeSpec).loadInlineExamplesAsStub()
-
-        assertThat(stubs.map { it.value.resolveOriginalRequest()?.getHeader("X-Client-Key") }).containsExactly("configured-client")
+            val wrongTheme = request.copy(headers = mapOf("Cookie" to "theme=light; session=caller-session"))
+            assertThat(stub.client.execute(wrongTheme).status).isEqualTo(400)
+        }
     }
 
     @ParameterizedTest

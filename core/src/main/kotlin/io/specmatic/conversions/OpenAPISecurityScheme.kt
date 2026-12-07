@@ -47,9 +47,3 @@ fun addToHeaderType(
         )
     )
 }
-
-internal fun OpenAPISecurityScheme.withoutCookieSecurity(): OpenAPISecurityScheme? = when (this) {
-    is APIKeyInCookieSecurityScheme -> null
-    is CompositeSecurityScheme -> copy(schemes = schemes.mapNotNull { it.withoutCookieSecurity() })
-    else -> this
-}

@@ -136,8 +136,9 @@ data class HttpStubData(
         httpRequest: HttpRequest,
         mismatchMessages: MismatchMessages = defaultMismatchMessages,
     ): Result {
+        val generatedCookieNames = resolveOriginalRequest()?.metadata?.securityCookieNames.orEmpty()
         return requestType.matches(
-            httpRequest,
+            httpRequest.withoutCookies(generatedCookieNames),
             resolver.disableOverrideUnexpectedKeyCheck().copy(mismatchMessages = mismatchMessages),
             requestBodyReqex = requestBodyRegex,
         )

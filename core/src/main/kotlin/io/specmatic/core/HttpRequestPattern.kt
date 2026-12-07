@@ -3,7 +3,6 @@ import io.ktor.util.*
 import io.specmatic.conversions.NoSecurityScheme
 import io.specmatic.conversions.OpenAPISecurityScheme
 import io.specmatic.conversions.OptionalBodyPattern
-import io.specmatic.conversions.withoutCookieSecurity
 import io.specmatic.core.Result.Failure
 import io.specmatic.core.Result.Success
 import io.specmatic.core.discriminator.DiscriminatorBasedItem
@@ -1143,12 +1142,6 @@ data class HttpRequestPattern(
     }
 
     private fun hasCookieSecurity(): Boolean = securitySchemes.any { it.includesCookieSecurity }
-
-    internal fun forMockServing(): HttpRequestPattern {
-        if (!hasCookieSecurity()) return this
-        val mockSecuritySchemes = securitySchemes.mapNotNull { it.withoutCookieSecurity() }.ifEmpty { listOf(NoSecurityScheme()) }
-        return copy(securitySchemes = mockSecuritySchemes)
-    }
 
     fun addPathParamsToRows(requestPath: String, row: Row, resolver: Resolver): Row {
         return httpPathPattern?.let { httpPathPattern ->

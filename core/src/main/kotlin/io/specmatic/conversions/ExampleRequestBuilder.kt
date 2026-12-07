@@ -1,12 +1,10 @@
 package io.specmatic.conversions
 
 import io.specmatic.core.CONTENT_TYPE
-import io.specmatic.core.COOKIE_HEADER
 import io.specmatic.core.HttpPathPattern
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.MultiPartContentValue
 import io.specmatic.core.NoBodyValue
-import io.specmatic.core.getCaseInsensitive
 import io.specmatic.core.pattern.parsedValue
 
 class ExampleRequestBuilder(
@@ -34,7 +32,11 @@ class ExampleRequestBuilder(
                     body = parsedValue(bodyValue)
                 )
 
-                securitySchemes.addToInlineExample(httpRequest)
+                val requestsWithSecurityParams = securitySchemes.map { securityScheme ->
+                    securityScheme.addTo(httpRequest)
+                }
+
+                requestsWithSecurityParams
             }
 
             bodies
@@ -62,7 +64,9 @@ class ExampleRequestBuilder(
                     formFields = formFields
                 )
 
-                securitySchemes.addToInlineExample(httpRequest)
+                securitySchemes.map { securityScheme ->
+                    securityScheme.addTo(httpRequest)
+                }
             }
 
             requests
@@ -88,7 +92,9 @@ class ExampleRequestBuilder(
                     body = NoBodyValue,
                 )
 
-                securitySchemes.addToInlineExample(httpRequest)
+                securitySchemes.map { securityScheme ->
+                    securityScheme.addTo(httpRequest)
+                }
             }
 
             requests
@@ -113,25 +119,13 @@ class ExampleRequestBuilder(
         val httpRequest =
             HttpRequest(method = httpMethod, path = path, queryParametersMap = queryParams, headers = headerParams)
 
-        securitySchemes.addToInlineExample(httpRequest)
+        val requestsWithSecurityParams: List<HttpRequest> = securitySchemes.map { securityScheme ->
+            securityScheme.addTo(httpRequest)
+        }
+
+        requestsWithSecurityParams
     }
-}
 
-internal fun List<OpenAPISecurityScheme>.addToInlineExample(example: HttpRequest): List<HttpRequest> {
-    val authoredCookieHeader = example.headers.getCaseInsensitive(COOKIE_HEADER)?.toPair()
-    val hasMockSecurityAlternative = any { it !is APIKeyInCookieSecurityScheme }
-
-    return mapIndexed { index, scheme ->
-        val request = scheme.addTo(example)
-        if (request.metadata.securityCookieNames.isEmpty()) return@mapIndexed request
-
-        // Mock conversion drops standalone cookie alternatives, falling back to one unsecured request if none remain.
-        val skipForMock = scheme is APIKeyInCookieSecurityScheme && (hasMockSecurityAlternative || index > 0)
-        request.copy(metadata = request.metadata.copy(
-            authoredCookieHeader = authoredCookieHeader,
-            skipInlineMockExample = skipForMock,
-        ))
-    }
 }
 
 private fun HttpRequest.withFormFields(formFields: Map<String, String>, contentType: String): HttpRequest {

@@ -42,9 +42,7 @@ fun urlToQueryParams(uri: URI): Map<String, String> {
 data class HttpRequestMetadata(
     val securityHeaderNames: Set<String> = emptySet(),
     val securityQueryParamNames: Set<String> = emptySet(),
-    val securityCookieNames: Set<String> = emptySet(),
-    internal val authoredCookieHeader: Pair<String, String>? = null,
-    internal val skipInlineMockExample: Boolean = false,
+    val securityCookieNames: Set<String> = emptySet()
 )
 
 data class HttpRequest(
@@ -427,15 +425,6 @@ data class HttpRequest(
         val pairs = cookiePairs()
         val remaining = pairs.filterNot { it.cookieName() in names }
         return if (remaining.size == pairs.size) this else withCookiePairs(remaining)
-    }
-
-    internal fun restoreInlineMockCookies(): HttpRequest {
-        if (metadata.securityCookieNames.isEmpty()) return this
-        val authoredCookieHeader = metadata.authoredCookieHeader
-        val restoredHeaders = if (authoredCookieHeader == null) withoutCookies(metadata.securityCookieNames).headers
-        else headers.minusCaseInsensitive(COOKIE_HEADER) + authoredCookieHeader
-
-        return copy(headers = restoredHeaders, metadata = metadata.copy(securityCookieNames = emptySet(), authoredCookieHeader = null))
     }
 
     private fun withCookiePairs(pairs: List<String>): HttpRequest {

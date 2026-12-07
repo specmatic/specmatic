@@ -91,26 +91,6 @@ fun parseContractFileToFeature(
     strictMode: Boolean = false,
     lenientMode: Boolean = false,
     exampleDirPaths: List<String> = emptyList()
-): Feature = parseContractFileToFeature(
-    file, hook, sourceProvider, sourceRepository, sourceRepositoryBranch, specificationPath,
-    securityConfiguration, specmaticConfig, overlayContent, strictMode, lenientMode, exampleDirPaths,
-    forMockServing = false,
-)
-
-internal fun parseContractFileToFeature(
-    file: File,
-    hook: Hook,
-    sourceProvider: String?,
-    sourceRepository: String?,
-    sourceRepositoryBranch: String?,
-    specificationPath: String?,
-    securityConfiguration: SecurityConfiguration? = null,
-    specmaticConfig: SpecmaticConfig,
-    overlayContent: String,
-    strictMode: Boolean,
-    lenientMode: Boolean,
-    exampleDirPaths: List<String>,
-    forMockServing: Boolean,
 ): Feature {
     logger.debug("Parsing spec file ${file.path}, absolute path ${file.canonicalPath}")
     return when (file.extension) {
@@ -127,9 +107,7 @@ internal fun parseContractFileToFeature(
             strictMode = strictMode,
             lenientMode = lenientMode,
             exampleDirPaths = exampleDirPaths
-        ).let { specification ->
-            if (forMockServing) specification.toFeatureForMockServing() else specification.toFeature()
-        }
+        ).toFeature()
         WSDL -> wsdlContentToFeature(
             checkExists(file).readText(),
             file.canonicalPath,
@@ -276,9 +254,8 @@ data class Feature(
 
     fun loadInlineExamplesAsStub(): List<ReturnValue<HttpStubData>> {
         return this.inlineNamedStubs.mapNotNull { namedStub ->
-            if (namedStub.stub.request.metadata.skipInlineMockExample) return@mapNotNull null
             val exampleName = namedStub.name
-            val stub = namedStub.stub.updateRequest(namedStub.stub.request.restoreInlineMockCookies())
+            val stub = namedStub.stub
             try {
                 val stubData: HttpStubData =
                     this.matchingStub(stub.request, stub.response, stub.data, NamedExampleMismatchMessages(exampleName))
@@ -288,7 +265,7 @@ data class Feature(
                     logger.log(stubData.response.body.toStringLiteral())
                     null
                 } else {
-                    HasValue(stubData.copy(scenarioStub = stub.withName(exampleName)))
+                    HasValue(stubData.copy(scenarioStub = namedStub.stub.withName(exampleName)))
                 }
             } catch (e: Throwable) {
                 logger.newLine()
@@ -583,7 +560,7 @@ data class Feature(
         val scenarioSequence = getMatchingAndSortedScenarios(httpRequest, scenarios).asSequence()
 
         return scenarioSequence.zip(scenarioSequence.map {
-            it.forMockServing().matches(httpRequest, DefaultMismatchMessages)
+            it.matches(httpRequest, DefaultMismatchMessages)
         })
     }
 
@@ -814,11 +791,6 @@ data class Feature(
         }?.httpRequestPattern?.httpPathPattern
     }
 
-    private fun Scenario.forMockServing(): Scenario {
-        val mockRequestPattern = httpRequestPattern.forMockServing()
-        return if (mockRequestPattern === httpRequestPattern) this else copy(httpRequestPattern = mockRequestPattern)
-    }
-
     private fun stubMatchResultWithEarlySuccess(request: HttpRequest, response: HttpResponse, data: JSONObjectValue, mismatchMessages: MismatchMessages): ScenarioMatchResult<HttpStubData> {
         val keyCheck = if (flagsBased.unexpectedKeyCheck != null) {
             DefaultKeyCheck.copy(unexpectedKeyCheck = flagsBased.unexpectedKeyCheck)
@@ -830,7 +802,7 @@ data class Feature(
             request = request,
             responseStatus = response.status,
             prepare = { scenario ->
-                scenario.forMockServing().withAdditionalSOAPHeaders(request, response).resolveExample(
+                scenario.withAdditionalSOAPHeaders(request, response).resolveExample(
                     data = data,
                     request = request,
                     response = response,
@@ -1247,7 +1219,7 @@ data class Feature(
         val result = matchRequestScenariosWithEarlySuccess(
             request = request,
             prepare = { scenario ->
-                scenario.forMockServing().resolveExample(
+                scenario.resolveExample(
                     data = scenarioStub.data,
                     resolver = scenario.resolver,
                     request = scenarioStub.requestElsePartialRequest(),
