@@ -473,16 +473,21 @@ data class HttpRequestPattern(
         undeclaredRequestVariant?.matchesUndeclaredRequest(request, resolver)
             ?: matches(request, resolver, resolver)
 
-    internal fun checkExampleCookieNames(request: HttpRequest, resolver: Resolver): Result {
-        if (declaresCookieHeader()) return Success()
-        val header = request.authoredCookieHeader() ?: return Success()
+    internal fun checkExampleCookieNames(header: String?): Result {
+        if (header == null || declaresCookieHeader()) return Success()
         val names = securitySchemes.flatMap { it.cookieSecurityNames }.toSet()
         val unexpected = header.split(';').map(String::trim).filter(String::isNotEmpty)
             .filterNot { it.cookieName() in names }
         return Result.fromFailures(unexpected.map { pair ->
+            val name = pair.cookieName()
             Failure(
                 breadCrumb = "REQUEST.PARAMETERS.HEADER.$COOKIE_HEADER",
-                message = resolver.mismatchMessages.unexpectedKey("cookie", pair.cookieName() ?: pair),
+                message = if (name == null) {
+                    "Cookie entry '$pair' must use the name=value format."
+                } else {
+                    "Cookie '$name' in this example must be declared by a cookie security scheme used by this operation. " +
+                        "Remove '$name' from the example or declare a Cookie header parameter on the operation."
+                },
             )
         })
     }
@@ -837,7 +842,7 @@ data class HttpRequestPattern(
         }
         if (!declaresCookieHeader() || secured.metadata.securityCookieNames.isEmpty()) return secured
 
-        val originalCookieHeader = headers.filterKeys { it.equals(COOKIE_HEADER, ignoreCase = true) }
+        val originalCookieHeader = cookieHeaders()
         return secured.copy(metadata = secured.metadata.copy(cookieHeaderBeforeReplay = originalCookieHeader))
     }
 

@@ -366,7 +366,7 @@ data class Scenario(
         val updatedScenario = newBasedOnAttributeSelectionFields(httpRequest.queryParams)
         val requestMatch = updatedScenario.matchesRequestForResponseStatus(httpRequest, httpResponse.status, updatedResolver)
             .let { result ->
-                if (result.isSuccess()) updatedScenario.httpRequestPattern.checkExampleCookieNames(httpRequest, updatedResolver)
+                if (result.isSuccess()) updatedScenario.httpRequestPattern.checkExampleCookieNames(httpRequest.authoredCookieHeader())
                 else result
             }
 
@@ -456,7 +456,7 @@ data class Scenario(
 
         return scenarioBreadCrumb(this) {
             attempt {
-                val cookieNamesResult = row.requestExample?.let { httpRequestPattern.checkExampleCookieNames(it, resolver) }
+                val cookieNamesResult = row.requestExample?.let { httpRequestPattern.checkExampleCookieNames(it.authoredCookieHeader()) }
                 if (cookieNamesResult is Result.Failure) return@attempt sequenceOf(HasFailure(cookieNamesResult))
 
                 val undeclaredVariantScenario = scenarioFromUndeclaredRequestExample(
@@ -667,7 +667,7 @@ data class Scenario(
 
     private fun validateRequestExample(row: Row, resolverForExample: Resolver): Result {
         if (row.requestExample != null) {
-            val cookieNamesResult = httpRequestPattern.checkExampleCookieNames(row.requestExample, resolverForExample)
+            val cookieNamesResult = httpRequestPattern.checkExampleCookieNames(row.requestExample.authoredCookieHeader())
             if (cookieNamesResult is Result.Failure) return cookieNamesResult.updateScenario(this)
             val specialized = withAdditionalSOAPHeaders(request = row.requestExample)
             val resolvedRequest = specialized.httpRequestPattern.resolveTemplates(

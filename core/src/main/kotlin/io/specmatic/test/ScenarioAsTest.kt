@@ -182,43 +182,90 @@ data class ScenarioAsTest(
             httpRequest = requestWithAuthoredCookies,
         )
 
+        val resolvedCookieHeaders by lazy {
+            originalPattern.headersPattern.resolveSubstitutions(
+                headers = requestWithAuthoredCookies.cookieHeaders(),
+                substitution = substitution,
+                resolver = originalScenario.resolver.updateLookupPath(BreadCrumb.PARAMETERS.value),
+            ).breadCrumb("REQUEST.PARAMETERS.HEADER")
+        }
         val updatedRequest = when (result) {
-            null, InterceptResult.PassThrough -> {
-                val cookieHeaders = requestWithAuthoredCookies.cookieHeaders()
-                originalPattern.headersPattern.resolveSubstitutions(
-                    headers = cookieHeaders,
-                    substitution = substitution,
-                    resolver = originalScenario.resolver.updateLookupPath(BreadCrumb.PARAMETERS.value),
-                ).breadCrumb("REQUEST.PARAMETERS.HEADER").ifValue { resolvedHeaders ->
-                    requestWithAuthoredCookies.copy(
-                        headers = requestWithAuthoredCookies.headers.minusCaseInsensitive(COOKIE_HEADER) + resolvedHeaders
-                    )
-                }
+            null, InterceptResult.PassThrough -> resolvedCookieHeaders.ifValue { resolvedHeaders ->
+                requestWithAuthoredCookies.copy(
+                    headers = requestWithAuthoredCookies.headers.minusCaseInsensitive(COOKIE_HEADER) + resolvedHeaders
+                )
             }
             is InterceptResult.Processed<HttpRequest> -> result.value
         }
         return updatedRequest.ifHasValue { (request) ->
-            val prepared = if (mutatesRawCookieHeader) request else replayCookies(request, workflowUpdatedRequest, testExecutor)
+            if (authoredHeader != null && !mutatesRawCookieHeader) {
+                // Inspect only the authored header. An interceptor can introduce its own cookies.
+                val resolvedAuthoredHeader = if (result is InterceptResult.Processed) {
+                    resolvedCookieHeaders.withDefault<String?>(null) { it.getCaseInsensitive(COOKIE_HEADER)?.value }
+                } else {
+                    request.getHeader(COOKIE_HEADER)
+                }
+                val validation = originalPattern.checkExampleCookieNames(resolvedAuthoredHeader)
+                if (validation is Result.Failure) return@ifHasValue validation.toReturnValue(request)
+            }
+            val prepared = replayCookies(request, workflowUpdatedRequest, testExecutor, mutatesRawCookieHeader)
             if (result !is InterceptResult.Processed) HasValue(prepared)
             else requestValidator.validate(feature, scenario, originalScenario, prepared).toReturnValue(prepared)
         }
     }
 
-    private fun replayCookies(request: HttpRequest, generatedRequest: HttpRequest, testExecutor: TestExecutor): HttpRequest {
-        val fallbackPairs = generatedRequest.cookiePairs().filter { it.cookieName() in generatedRequest.metadata.securityCookieNames }
+    private fun replayCookies(
+        request: HttpRequest,
+        generatedRequest: HttpRequest,
+        testExecutor: TestExecutor,
+        mutatesRawCookieHeader: Boolean,
+    ): HttpRequest {
+        val originalHeaders = request.cookieHeaders()
+        if (mutatesRawCookieHeader && originalHeaders.isEmpty()) return request
+
+        val securityNames = generatedRequest.metadata.securityCookieNames
+        val fallbackPairs = generatedRequest.cookiePairs().filter { it.cookieName() in securityNames }
         val livePairs = cookieStore.eligibleFor(testExecutor.requestUri(request))
         val cookiePairs = request.cookiePairs()
-        val pairs = (cookiePairs + livePairs + fallbackPairs).distinctBy { it.cookieName() ?: it }
-        if (pairs == cookiePairs) return request
+        val merged = if (mutatesRawCookieHeader) {
+            val existingNames = cookiePairs.map { it.cookieName() ?: it }.toSet()
+            val additions = (livePairs + fallbackPairs)
+                .distinctBy { it.cookieName() ?: it }
+                .filterNot { (it.cookieName() ?: it) in existingNames }
+            replayOnMutatedCookieHeader(request, additions, securityNames)
+        } else {
+            val pairs = (cookiePairs + livePairs + fallbackPairs).distinctBy { it.cookieName() ?: it }
+            if (pairs == cookiePairs) request else request.withCookiePairs(pairs)
+        }
+        if (merged == request) return request
 
-        val originalHeaders = request.cookieHeaders()
-            .ifEmpty { generatedRequest.metadata.cookieHeaderBeforeReplay.orEmpty() }
-        val merged = request.withCookiePairs(pairs)
-        return merged.copy(metadata = merged.metadata.copy(cookieHeaderBeforeReplay = originalHeaders))
+        val headersBeforeReplay = originalHeaders.ifEmpty { generatedRequest.metadata.cookieHeaderBeforeReplay.orEmpty() }
+        return merged.copy(metadata = merged.metadata.copy(cookieHeaderBeforeReplay = headersBeforeReplay))
     }
 
-    private fun HttpRequest.cookieHeaders(): Map<String, String> =
-        headers.filterKeys { it.equals(COOKIE_HEADER, ignoreCase = true) }
+    private fun replayOnMutatedCookieHeader(
+        request: HttpRequest,
+        additions: List<String>,
+        securityNames: Set<String>,
+    ): HttpRequest {
+        val originalHeaders = request.cookieHeaders()
+        val (header, value) = originalHeaders.entries.first()
+        val originalPattern = originalScenario.httpRequestPattern
+        val resolver = originalScenario.resolver
+        var rawValue = value
+        var mergedValue = value
+        for (pair in additions) {
+            val candidate = "$mergedValue; $pair"
+            val rawCandidate = if (pair.cookieName() in securityNames) rawValue else "$rawValue; $pair"
+            // Check the raw portion independently so a named credential cannot hide a repaired mutation.
+            if (originalPattern.matchesDeclaredCookieHeader(originalHeaders + (header to rawCandidate), resolver) ||
+                originalPattern.matchesDeclaredCookieHeader(originalHeaders + (header to candidate), resolver)
+            ) continue
+            rawValue = rawCandidate
+            mergedValue = candidate
+        }
+        return request.copy(headers = request.headers + (header to mergedValue))
+    }
 
     private fun executeAndRecordCookies(testExecutor: TestExecutor, request: HttpRequest): HttpResponse {
         val uri = testExecutor.requestUri(request)

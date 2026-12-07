@@ -449,8 +449,10 @@ data class HttpRequest(
         return copy(headers = if (pairs.isEmpty()) otherHeaders else otherHeaders + (header to pairs.joinToString("; ")))
     }
 
-    internal fun cookiePairs(): List<String> = headers.entries
-        .filter { it.key.equals(COOKIE_HEADER, ignoreCase = true) }
+    internal fun cookieHeaders(): Map<String, String> =
+        headers.filterKeys { it.equals(COOKIE_HEADER, ignoreCase = true) }
+
+    internal fun cookiePairs(): List<String> = cookieHeaders().entries
         .flatMap { it.value.split(';') }
         .map(String::trim)
         .filter(String::isNotEmpty)

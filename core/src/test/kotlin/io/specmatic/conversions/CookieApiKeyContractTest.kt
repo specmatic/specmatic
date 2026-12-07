@@ -242,15 +242,17 @@ class CookieApiKeyContractTest {
     fun `preserves negative mutations of a declared raw Cookie header`() {
         val cookieSpec = inlineCookieSpec.replace(
             "schema: {type: string}\n          examples:",
-            "required: true\n          schema: {type: string, enum: ['theme=dark']}\n          examples:",
+            "required: true\n          schema: {type: string, pattern: '^theme=dark$'}\n          examples:",
         ).replace("session=inline; theme=dark; session=duplicate", "theme=dark")
         val requests = runTests(feature(yaml = cookieSpec).enableGenerativeTesting()) { request ->
             if (request.cookiePairs().contains("theme=dark")) HttpResponse.ok("ok")
             else HttpResponse(status = 400, body = EmptyString)
         }
 
-        assertThat(requests.filter { it.expectedResponseCode() == 400 }).isNotEmpty().allSatisfy { request ->
-            assertThat(request.cookiePairs()).doesNotContain("theme=dark")
+        val negativeRequests = requests.filter { it.expectedResponseCode() == 400 }
+        assertThat(negativeRequests.any { it.getHeader("Cookie") == null }).isTrue()
+        assertThat(negativeRequests.filter { it.getHeader("Cookie") != null }).isNotEmpty().allSatisfy { request ->
+            assertThat(request.cookiePairs()).contains("session=configured-session").doesNotContain("theme=dark")
         }
     }
 
@@ -286,7 +288,14 @@ class CookieApiKeyContractTest {
         val request = HttpRequest(method = "GET", path = "/data", headers = mapOf("Cookie" to "theme=dark"))
 
         assertThat(publicScenario.matches(request)).isInstanceOf(Result.Success::class.java)
-        assertThat(feature.validateAndFilterExamples().second).isInstanceOf(Result.Failure::class.java)
+        val validation = feature.validateAndFilterExamples().second
+        assertThat(validation).isInstanceOf(Result.Failure::class.java)
+        assertThat(validation.reportString()).contains(
+            "REQUEST.PARAMETERS.HEADER.Cookie",
+            "theme",
+            "cookie security scheme",
+            "declare a Cookie header parameter",
+        )
     }
 
     @Test
@@ -295,6 +304,29 @@ class CookieApiKeyContractTest {
         externalExample(200, """{"Cookie":"session=$lookup"}""", """"lookup":{"sessions":{"*":{"credential":"resolved"}}},""")
 
         assertThat(runTests(feature()).single().cookiePairs()).containsExactly("session=resolved")
+    }
+
+    @Test
+    fun `rejects undeclared cookies introduced by an example lookup`() {
+        val lookup = "\$(lookup.sessions[user].credential)"
+        externalExample(
+            200,
+            """{"Cookie":"session=$lookup"}""",
+            """"lookup":{"sessions":{"*":{"credential":"resolved; theme=dark"}}},""",
+        )
+        val test = feature().generateContractTests().single()
+        val requests = mutableListOf<HttpRequest>()
+
+        val result = test.runTest(object : TestExecutor {
+            override fun execute(request: HttpRequest): HttpResponse {
+                requests.add(request)
+                return HttpResponse(status = 200, body = EmptyString)
+            }
+        })
+
+        assertThat(result.result).isInstanceOf(Result.Failure::class.java)
+        assertThat(result.result.reportString()).contains("REQUEST.PARAMETERS.HEADER.Cookie", "theme", "cookie security scheme")
+        assertThat(requests).isEmpty()
     }
 
     @Test
