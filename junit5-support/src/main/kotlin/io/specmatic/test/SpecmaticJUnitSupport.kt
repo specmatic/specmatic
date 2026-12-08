@@ -69,7 +69,7 @@ open class SpecmaticJUnitSupport {
     private val prettyPrint = specmaticConfig.getPrettyPrint()
 
     init {
-        SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, LicensedProduct.OPEN_SOURCE, specmaticConfig)
+        SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, specmaticConfig)
         setLoggerUsing(specmaticConfig.getLogConfigurationOrDefault())
         when {
             settings.agentMode && logger !is AgentConsoleLogger -> {

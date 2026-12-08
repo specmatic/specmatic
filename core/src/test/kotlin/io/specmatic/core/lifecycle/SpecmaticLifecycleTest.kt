@@ -4,7 +4,6 @@ import io.specmatic.commons.shutdown.CoreShutdownIntent
 import io.specmatic.commons.shutdown.ShutdownTask
 import io.specmatic.core.utilities.Flags.Companion.CONFIG_FILE_PATH
 import io.specmatic.license.core.Executor
-import io.specmatic.license.core.LicensedProduct
 import io.specmatic.license.core.util.LicenseConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -49,7 +48,7 @@ class SpecmaticLifecycleTest {
                     listOf("test", configOption, configFile.toString())
                 }
 
-                SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, LicensedProduct.OPEN_SOURCE, args)
+                SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, args)
                 assertThat(LicenseConfig.instance.utilization.shipDisabled).isTrue()
                 assertThat(System.getProperty(CONFIG_FILE_PATH)).isEqualTo(unselectedConfigFile.toString())
             } finally {
@@ -70,7 +69,7 @@ class SpecmaticLifecycleTest {
                 System.setProperty(CONFIG_FILE_PATH, fallbackConfigFile.toString())
                 LicenseConfig.instance.utilization.shipDisabled = false
 
-                SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, LicensedProduct.OPEN_SOURCE, listOf("test", "--config"))
+                SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, listOf("test", "--config"))
                 assertThat(LicenseConfig.instance.utilization.shipDisabled).isTrue()
                 assertThat(System.getProperty(CONFIG_FILE_PATH)).isEqualTo(fallbackConfigFile.toString())
             } finally {

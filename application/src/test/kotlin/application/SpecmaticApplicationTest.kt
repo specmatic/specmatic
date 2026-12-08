@@ -4,8 +4,6 @@ import io.specmatic.core.utilities.Flags
 import io.specmatic.core.utilities.Flags.Companion.CONFIG_FILE_PATH
 import io.specmatic.core.utilities.SystemExit
 import io.specmatic.core.utilities.SystemExitException
-import io.specmatic.license.core.LicensedProduct
-import io.specmatic.license.core.cli.SetsSelectedProductEntitlement
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -16,14 +14,6 @@ import java.io.PrintStream
 import picocli.CommandLine
 
 class SpecmaticApplicationTest {
-    @Test
-    fun `Specmatic CLI explicitly selects the open source product entitlement`() {
-        val command = SpecmaticCommand()
-
-        assertThat(command).isInstanceOf(SetsSelectedProductEntitlement::class.java)
-        assertThat(command.selectedProductEntitlement).isEqualTo(LicensedProduct.OPEN_SOURCE)
-    }
-
     @Test
     fun `can configure the command line with an invalid default configuration`(@TempDir tempDir: File) {
         val configFile = tempDir.resolve("specmatic.yaml").apply { writeText("version: [") }

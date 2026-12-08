@@ -4,8 +4,6 @@ import application.backwardCompatibility.BackwardCompatibilityCheckCommandV2
 import application.mcp.McpBaseCommand
 import application.validate.ValidateCommand
 import io.specmatic.license.core.cli.CliConfigurer
-import io.specmatic.license.core.LicensedProduct
-import io.specmatic.license.core.cli.SetsSelectedProductEntitlement
 import io.specmatic.reporter.commands.ReporterSubcommands
 import picocli.CommandLine
 import picocli.CommandLine.Command
@@ -19,9 +17,7 @@ import java.util.concurrent.Callable
     subcommands = [
     ]
 )
-class SpecmaticCommand : Callable<Int>, SetsSelectedProductEntitlement {
-    override val selectedProductEntitlement: LicensedProduct = LicensedProduct.OPEN_SOURCE
-
+class SpecmaticCommand : Callable<Int> {
     override fun call(): Int {
         return 0
     }

@@ -1235,7 +1235,7 @@ class HttpStub(
     }
 
     init {
-        SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, LicensedProduct.OPEN_SOURCE, specmaticConfigInstance)
+        SpecmaticLifecycle.initialize(Executor.PROGRAMMATIC, specmaticConfigInstance)
         val initializers = ServiceLoader.load(StubInitializer::class.java)
 
         initializers.forEach { initializer ->
