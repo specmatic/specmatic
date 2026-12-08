@@ -93,6 +93,7 @@ import io.specmatic.core.utilities.Flags.Companion.MAX_TEST_COUNT
 import io.specmatic.core.utilities.Flags.Companion.MAX_TEST_REQUEST_COMBINATIONS
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_BASE_URL
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_ESCAPE_SOAP_ACTION
+import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_GIT_FETCH_CACHE_SECONDS
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_PRETTY_PRINT
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_STUB_DELAY
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_TEST_PARALLELISM
@@ -611,6 +612,10 @@ data class SpecmaticConfigV3Impl(val file: File? = null, val specmaticConfig: Sp
 
     override fun getPrettyPrint(): Boolean {
         return specmaticSettings.general?.prettyPrint ?: getBooleanValue(SPECMATIC_PRETTY_PRINT, true)
+    }
+
+    override fun getGitFetchCacheSeconds(): Long {
+        return specmaticSettings.general?.gitFetchCacheSeconds ?: getLongValue(SPECMATIC_GIT_FETCH_CACHE_SECONDS) ?: 0
     }
 
     override fun getAdditionalExampleParamsFilePath(): String? {
