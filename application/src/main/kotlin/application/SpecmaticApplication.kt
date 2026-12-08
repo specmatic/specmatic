@@ -4,6 +4,9 @@ import io.specmatic.core.lifecycle.SpecmaticLifecycle
 import io.specmatic.core.utilities.SystemExit
 import io.specmatic.core.utilities.UncaughtExceptionHandler
 import io.specmatic.license.core.Executor
+import io.specmatic.license.core.LicensedProduct
+import io.specmatic.license.core.cli.requireSelectedProductEntitlement
+import io.specmatic.license.core.cli.setSelectedProductEntitlementIfNotSet
 import io.specmatic.specmatic.executable.JULForwarder
 import picocli.CommandLine
 
@@ -14,7 +17,7 @@ open class SpecmaticApplication {
 
         @JvmStatic
         fun main(args: Array<String>) {
-            SpecmaticLifecycle.initialize(Executor.JAR, args.toList())
+            SpecmaticLifecycle.initialize(Executor.JAR, LicensedProduct.OPEN_SOURCE, args.toList())
             val commandLine = createCommandLine()
             redirectStdoutToStderrIfMcpServer(args)
             setupPicoCli()
@@ -57,8 +60,10 @@ open class SpecmaticApplication {
             }
         }
 
-        private fun createCommandLine(): CommandLine =
-            CommandLine(SpecmaticCommand()).also(SpecmaticCoreSubcommands::configure)
+        private fun createCommandLine(): CommandLine = CommandLine(SpecmaticCommand()).also { commandLine ->
+            setSelectedProductEntitlementIfNotSet(commandLine.requireSelectedProductEntitlement())
+            SpecmaticCoreSubcommands.configure(commandLine)
+        }
 
         private fun setupPicoCli() {
             System.setProperty("picocli.usage.width", "auto")
