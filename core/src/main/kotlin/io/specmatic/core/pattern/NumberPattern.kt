@@ -134,7 +134,7 @@ data class NumberPattern(
                     "is set to the lowest possible value when no minimum is set"
                 }
 
-            values.add(HasValue(ExactValuePattern(NumberValue(effectiveMin)), minimumValueAnnotation))
+            values.add(HasValue(ExactValuePattern(NumberValue(effectiveMin), mutationProvenance = true), minimumValueAnnotation))
         }
 
         if (maxValueIsSet() || boundaryTestingEnabled) {
@@ -145,7 +145,7 @@ data class NumberPattern(
                     "is set to the largest possible value when no maximum is set"
                 }
 
-            values.add(HasValue(ExactValuePattern(NumberValue(effectiveMax)), maximumValueAnnotation))
+            values.add(HasValue(ExactValuePattern(NumberValue(effectiveMax), mutationProvenance = true), maximumValueAnnotation))
         }
 
         return values.asSequence().distinct()
@@ -171,7 +171,7 @@ data class NumberPattern(
 
     private fun negativeRangeValues(condition: Boolean, number: BigDecimal, message: String): Sequence<ReturnValue<Pattern>> {
         return if (condition) {
-            sequenceOf(HasValue(ExactValuePattern(NumberValue(number)), message))
+            sequenceOf(HasValue(ExactValuePattern(NumberValue(number), mutationProvenance = true), message))
         } else
             emptySequence()
     }

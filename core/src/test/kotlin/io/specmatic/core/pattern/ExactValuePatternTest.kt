@@ -42,6 +42,69 @@ internal class ExactValuePatternTest {
     }
 
     @Test
+    fun `mutation provenance does not change structural equality or hash code`() {
+        val original = ExactValuePattern(StringValue("id-1"), typeAlias = "identifier", discriminator = true)
+        val mutation = original.copy(mutationProvenance = true)
+
+        assertThat(mutation).isEqualTo(original)
+        assertThat(mutation.hashCode()).isEqualTo(original.hashCode())
+
+        val withoutAlias = ExactValuePattern(StringValue("id-2"))
+        assertThat(withoutAlias.copy(mutationProvenance = true).hashCode()).isEqualTo(withoutAlias.hashCode())
+    }
+
+    @Test
+    fun `structural equality includes pattern type alias and discriminator`() {
+        val original = ExactValuePattern(StringValue("id-1"), typeAlias = "identifier", discriminator = true)
+
+        assertThat(original.copy(pattern = StringValue("id-2"))).isNotEqualTo(original)
+        assertThat(original.copy(typeAlias = "other")).isNotEqualTo(original)
+        assertThat(original.copy(discriminator = false)).isNotEqualTo(original)
+    }
+
+    @Test
+    fun `copy retains mutation provenance`() {
+        val mutation = ExactValuePattern(StringValue("id-1"), mutationProvenance = true)
+
+        assertThat(mutation.isMutation()).isTrue()
+        assertThat(mutation.copy()).isEqualTo(mutation)
+        assertThat(mutation.copy().isMutation()).isTrue()
+        assertThat(ExactValuePattern(StringValue("id-1")).isMutation()).isFalse()
+    }
+
+    @Test
+    fun `positive string and number boundaries are marked as mutations`() {
+        val stringBoundaries = StringPattern(minLength = 2, maxLength = 3)
+            .newBasedOn(Row(), Resolver())
+            .mapNotNull { (it as? HasValue)?.value as? ExactValuePattern }
+            .toList()
+
+        val numberBoundaries = NumberPattern(minimum = 1.toBigDecimal(), maximum = 5.toBigDecimal())
+            .newBasedOn(Row(), Resolver())
+            .mapNotNull { (it as? HasValue)?.value as? ExactValuePattern }
+            .toList()
+
+        assertThat(stringBoundaries).hasSize(2).allSatisfy { assertThat(it.isMutation()).isTrue() }
+        assertThat(numberBoundaries).hasSize(2).allSatisfy { assertThat(it.isMutation()).isTrue() }
+    }
+
+    @Test
+    fun `negative exact mutations are marked while other negative patterns remain unchanged`() {
+        val exactMutation = ExactValuePattern(StringValue("id-1"))
+            .negativeBasedOn(Row(), Resolver())
+            .mapNotNull { (it as? HasValue)?.value as? ExactValuePattern }
+            .single()
+
+        val numberMutation = NumberPattern(minimum = 1.toBigDecimal())
+            .negativeBasedOn(Row(), Resolver())
+            .mapNotNull { (it as? HasValue)?.value as? ExactValuePattern }
+            .single()
+
+        assertThat(exactMutation.isMutation()).isTrue()
+        assertThat(numberMutation.isMutation()).isTrue()
+    }
+
+    @Test
     fun `should encompass an any-value pattern with only one pattern that matches self`() {
         val constPattern = ExactValuePattern(NumberValue(100))
         val anyValueOneOf = AnyPattern(pattern = listOf(constPattern), extensions = emptyMap())
