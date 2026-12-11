@@ -1,6 +1,5 @@
 package io.specmatic.core.examples.module
 
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.*
 import io.specmatic.core.examples.server.ExampleMismatchMessages
@@ -28,28 +27,41 @@ class ExampleValidationModuleTest {
     private val exampleValidationModule = ExampleValidationModule(specmaticConfig = SpecmaticConfig())
 
     @Test
-    fun `validates a projected inline ScenarioStub`() {
-        val feature = OpenApiSpecification
-            .fromFile(XML_ONEOF_CONTRACT_WITH_INLINE_EXAMPLES.path)
-            .toFeature()
-
-        val example = feature.inlineNamedStubs.first().stub
-        assertThat(exampleValidationModule.validateProjectedInlineExample(feature, example).isSuccess()).isTrue()
-    }
-
-    @Test
-    fun `validates a projected inline ExampleFromFile`(@TempDir tempDir: File) {
+    fun `validates raw JSON projections from a parsed ScenarioStub`(@TempDir tempDir: File) {
         val feature = OpenApiSpecification
             .fromFile(XML_ONEOF_CONTRACT_WITH_INLINE_EXAMPLES.path)
             .toFeature()
 
         val exampleFile = feature.inlineNamedStubs.first().stub.toExample(tempDir)
-        assertThat(
-            exampleValidationModule.validateProjectedInlineExample(
-                feature = feature,
-                example = ExampleFromFile(exampleFile, strictMode = false),
-            ).isSuccess()
-        ).isTrue()
+        val example = ScenarioStub.readFromFile(exampleFile, strictMode = false)
+        assertThat(exampleValidationModule.validateProjectedInlineExample(feature, example).isSuccess()).isTrue()
+    }
+
+    @Test
+    fun `validation includes ScenarioStub validation errors`() {
+        val feature = OpenApiSpecification.fromYAML(
+            """
+            openapi: 3.0.3
+            info: { title: Sample, version: 1.0.0 }
+            paths:
+              /hello:
+                get:
+                  responses:
+                    '200': { description: ok }
+            """.trimIndent(),
+            "api.yaml"
+        ).toFeature()
+        val example = ScenarioStub(
+            strictMode = false,
+            request = HttpRequest("GET", "/hello"),
+            response = HttpResponse(status = 200),
+            validationErrors = Result.Failure("validation error")
+        )
+
+        val result = exampleValidationModule.validateExample(feature, example)
+
+        assertThat(result).isInstanceOf(Result.Failure::class.java)
+        assertThat(result.reportString()).contains("validation error")
     }
 
     @Test
@@ -743,7 +755,8 @@ class ExampleValidationModuleTest {
         val examples = invalidExamplesDir.listFiles()
 
         assertThat(examples).allSatisfy { example ->
-            val requestPath = ExampleFromFile(example).requestPath
+            val requestPath = ScenarioStub.readFromFile(example, strictMode = false)
+                .requestElsePartialRequest().path
             val result = exampleValidationModule.validateExample(feature, example)
 
             assertThat(result).isInstanceOf(Result.Failure::class.java)
@@ -828,9 +841,9 @@ class ExampleValidationModuleTest {
             val result = exampleValidationModule.callLifecycleHook(
                 feature,
                 listOf(
-                    ExampleFromFile(persistentFile, strictMode = false),
-                    ExampleFromFile(transientFile, strictMode = false),
-                    ExampleFromFile(stubIdFile, strictMode = false),
+                    ScenarioStub.readFromFile(persistentFile, strictMode = false),
+                    ScenarioStub.readFromFile(transientFile, strictMode = false),
+                    ScenarioStub.readFromFile(stubIdFile, strictMode = false),
                 )
             )
             assertThat(result.isSuccess()).isTrue()

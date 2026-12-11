@@ -3197,6 +3197,32 @@ paths:
     }
 
     @Test
+    fun `external example row conversion failures follow feature strictness`(@TempDir tempDir: File) {
+        tempDir.resolve("non-finite-query.json").writeText(
+            """{"http-request":{"method":"GET","path":"/items?n=NaN","query":{"n":"1"}},"http-response":{"status":200}}"""
+        )
+        val feature = OpenApiSpecification.fromYAML(
+            """
+            openapi: 3.0.3
+            info: { title: Sample, version: 1.0.0 }
+            paths:
+              /items:
+                get:
+                  responses:
+                    '200': { description: ok }
+            """.trimIndent(),
+            "api.yaml",
+        ).toFeature().copy(exampleDirPaths = listOf(tempDir.path))
+
+        val (lenientFeature, _) = feature.copy(strictMode = false).loadExternalisedExamplesAndListUnloadableExamples()
+        assertThat(lenientFeature.scenarios.flatMap { scenario -> scenario.examples.flatMap { it.rows } }).isEmpty()
+
+        assertThatThrownBy {
+            feature.copy(strictMode = true).loadExternalisedExamplesAndListUnloadableExamples()
+        }.isInstanceOf(ContractException::class.java)
+    }
+
+    @Test
     fun `validate an invalid query param in the path of an externalised example`() {
         val feature =
             OpenApiSpecification.fromFile("src/test/resources/openapi/spec_with_invalid_external_query_in_url.yaml")
