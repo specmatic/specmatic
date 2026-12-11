@@ -13,7 +13,12 @@ import io.specmatic.core.value.ScalarValue
 import io.specmatic.core.value.Value
 import io.specmatic.core.valueMismatchResult
 
-data class ExactValuePattern(override val pattern: Value, override val typeAlias: String? = null, val discriminator: Boolean = false) : Pattern {
+data class ExactValuePattern(
+    override val pattern: Value,
+    override val typeAlias: String? = null,
+    val discriminator: Boolean = false,
+    private val mutationProvenance: Boolean = false,
+) : Pattern {
     override fun <C, R> accept(visitor: PatternVisitor<C, R>, context: C): R {
         return visitor.constant(ConstantPatternCase(pattern = this, context = context))
     }
@@ -55,7 +60,7 @@ data class ExactValuePattern(override val pattern: Value, override val typeAlias
     override fun negativeBasedOn(row: Row, resolver: Resolver, config: NegativePatternConfiguration): Sequence<ReturnValue<Pattern>> = sequence {
         if (pattern is ScalarValue && pattern !is NullValue) {
             val alteredValue = pattern.alterValue()
-            yield(HasValue(ExactValuePattern(alteredValue), "is mutated from ${pattern.displayableValue()} to ${alteredValue.displayableValue()}"))
+            yield(HasValue(ExactValuePattern(alteredValue, mutationProvenance = true), "is mutated from ${pattern.displayableValue()} to ${alteredValue.displayableValue()}"))
         }
 
         yieldAll(pattern.type().negativeBasedOn(Row(), resolver))
@@ -66,4 +71,21 @@ data class ExactValuePattern(override val pattern: Value, override val typeAlias
     override val typeName: String = pattern.displayableValue()
 
     override fun toString(): String = pattern.toStringLiteral()
+
+    fun isMutation(): Boolean = mutationProvenance
+
+    // Mutation provenance describes how a pattern was produced, not the exact pattern's structural identity.
+    override fun equals(other: Any?): Boolean {
+        return other is ExactValuePattern &&
+            pattern == other.pattern &&
+            typeAlias == other.typeAlias &&
+            discriminator == other.discriminator
+    }
+
+    override fun hashCode(): Int {
+        var result = pattern.hashCode()
+        result = 31 * result + typeAlias.hashCode()
+        result = 31 * result + discriminator.hashCode()
+        return result
+    }
 }
