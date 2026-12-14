@@ -19,12 +19,13 @@ data class StubEndpoint(
     val sourceRepositoryBranch: String? = null,
     override val specification: String? = null,
     val protocol: SpecmaticProtocol,
-    val specType: SpecType
+    val specType: SpecType,
+    val soapAction: String? = null,
 ) : SpecEndpoint {
     override fun toOpenApiOperation(): OpenAPIOperation {
         return OpenAPIOperation(
             path = convertPathParameterStyle(path.orEmpty()),
-            method = method.orEmpty(),
+            method = soapAction ?: method.orEmpty(),
             contentType = requestContentType,
             responseCode = responseCode,
             protocol = protocol,

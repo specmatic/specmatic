@@ -1,8 +1,13 @@
 package io.specmatic.stub
 
+import com.fasterxml.jackson.databind.JsonNode
 import io.specmatic.testPort
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.Runs
+import io.mockk.just
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.*
 import io.specmatic.core.config.v2.SpecExecutionConfig
@@ -19,6 +24,9 @@ import io.specmatic.license.core.SpecmaticProtocol
 import io.specmatic.mock.DELAY_IN_SECONDS
 import io.specmatic.mock.ScenarioStub
 import io.specmatic.osAgnosticPath
+import io.specmatic.reporter.api.client.OBJECT_MAPPER
+import io.specmatic.reporter.ctrf.model.CtrfReport
+import io.specmatic.reporter.reporting.ReportProvider
 import io.specmatic.shouldMatch
 import io.specmatic.test.LegacyHttpClient
 import io.specmatic.toViolationReportString
@@ -27,6 +35,7 @@ import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.http.HttpHeaders
@@ -51,7 +60,93 @@ import kotlin.time.measureTime
 
 private const val STUB_SHUTDOWN_TIMEOUT = 0L
 
+private val twoOperationInventoryWsdl = """
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns:tns="http://www.example.com/inventory"
+    targetNamespace="http://www.example.com/inventory">
+    <wsdl:types>
+        <xsd:schema targetNamespace="http://www.example.com/inventory" elementFormDefault="qualified">
+            <xsd:element name="GetInventoryRequest">
+                <xsd:complexType><xsd:sequence><xsd:element name="productid" type="xsd:int"/></xsd:sequence></xsd:complexType>
+            </xsd:element>
+            <xsd:element name="GetInventoryResponse">
+                <xsd:complexType><xsd:sequence><xsd:element name="inventory" type="xsd:int"/></xsd:sequence></xsd:complexType>
+            </xsd:element>
+            <xsd:element name="AddInventoryRequest">
+                <xsd:complexType><xsd:sequence><xsd:element name="productid" type="xsd:int"/></xsd:sequence></xsd:complexType>
+            </xsd:element>
+            <xsd:element name="AddInventoryResponse">
+                <xsd:complexType><xsd:sequence><xsd:element name="message" type="xsd:string"/></xsd:sequence></xsd:complexType>
+            </xsd:element>
+        </xsd:schema>
+    </wsdl:types>
+    <wsdl:message name="GetInventoryRequest"><wsdl:part name="body" element="tns:GetInventoryRequest"/></wsdl:message>
+    <wsdl:message name="GetInventoryResponse"><wsdl:part name="body" element="tns:GetInventoryResponse"/></wsdl:message>
+    <wsdl:message name="AddInventoryRequest"><wsdl:part name="body" element="tns:AddInventoryRequest"/></wsdl:message>
+    <wsdl:message name="AddInventoryResponse"><wsdl:part name="body" element="tns:AddInventoryResponse"/></wsdl:message>
+    <wsdl:portType name="InventoryPortType">
+        <wsdl:operation name="getInventory">
+            <wsdl:input message="tns:GetInventoryRequest"/><wsdl:output message="tns:GetInventoryResponse"/>
+        </wsdl:operation>
+        <wsdl:operation name="addInventory">
+            <wsdl:input message="tns:AddInventoryRequest"/><wsdl:output message="tns:AddInventoryResponse"/>
+        </wsdl:operation>
+    </wsdl:portType>
+    <wsdl:binding name="InventoryBinding" type="tns:InventoryPortType">
+        <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+        <wsdl:operation name="getInventory">
+            <soap:operation soapAction="/getInventory"/>
+            <wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output>
+        </wsdl:operation>
+        <wsdl:operation name="addInventory">
+            <soap:operation soapAction="/addInventory"/>
+            <wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output>
+        </wsdl:operation>
+    </wsdl:binding>
+    <wsdl:service name="InventoryService">
+        <wsdl:port name="InventoryPort" binding="tns:InventoryBinding">
+            <soap:address location="http://localhost:8080/ws"/>
+        </wsdl:port>
+    </wsdl:service>
+</wsdl:definitions>
+""".trimIndent()
+
 internal class HttpStubTest {
+    @Test
+    fun `should generate a mock usage report keyed by SOAP action for a WSDL mock`(@TempDir tempDir: File) {
+        val wsdl = tempDir.resolve("inventory.wsdl").apply { writeText(twoOperationInventoryWsdl) }
+        val feature = parseContractFileToFeature(wsdl.path, specmaticConfig = SpecmaticConfig())
+        val getInventory = feature.scenarios.single { it.soapActionUnescaped == "getInventory" }
+        val port = testPort()
+        val reports = mutableListOf<CtrfReport>()
+
+        mockkObject(ReportProvider)
+        try {
+            every { ReportProvider.generateCtrfReport(capture(reports), any()) } returns tempDir
+            every { ReportProvider.generateHtmlReport(any(), any(), any()) } just Runs
+
+            HttpStub(features = listOf(feature), port = port).use {
+                val request = getInventory.httpRequestPattern.generate(Resolver(newPatterns = getInventory.patterns))
+                assertThat(LegacyHttpClient("http://localhost:$port").execute(request).status).isEqualTo(200)
+            }
+        } finally {
+            unmockkObject(ReportProvider)
+        }
+
+        assertThat(reports).describedAs("A WSDL-only mock must generate a mock usage report").hasSize(1)
+        val executionDetail = OBJECT_MAPPER.valueToTree<JsonNode>(reports.single())
+            .at("/results/summary/extra/executionDetails").single()
+        val coverageByOperation = executionDetail.path("operations").associate {
+            it.path("method").asText() to it.path("coverageStatus").asText()
+        }
+
+        assertThat(executionDetail.path("specification").asText()).isEqualTo(wsdl.canonicalPath)
+        assertThat(coverageByOperation).isEqualTo(mapOf("getInventory" to "covered", "addInventory" to "not used"))
+    }
+
     @Test
     fun `should route root and nested synthetic features on the same port`() {
         val rootFeature = OpenApiSpecification.fromYAML(

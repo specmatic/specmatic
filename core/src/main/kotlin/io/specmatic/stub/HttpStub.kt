@@ -571,6 +571,7 @@ class HttpStub(
 
         val responseStatus = httpLogMessage.scenario?.status ?: 0
         val protocol = httpLogMessage.scenario?.protocol ?: SpecmaticProtocol.HTTP
+        val soapAction = httpLogMessage.scenario?.takeIf { it.protocol == SpecmaticProtocol.SOAP }?.soapActionUnescaped
         val ctrfTestResultRecord = TestResultRecord(
             path = path,
             method = method,
@@ -588,6 +589,7 @@ class HttpStub(
             specType = httpLogMessage.scenario?.specType ?: SpecType.OPENAPI,
             protocol = httpLogMessage.scenario?.protocol ?: SpecmaticProtocol.HTTP,
             requestContentType = requestContentType,
+            soapAction = soapAction,
             specification = httpStubResponse.scenario?.specification,
             testType = STUB_TEST_TYPE,
             actualResponseStatus = httpResponse.status,
@@ -597,7 +599,7 @@ class HttpStub(
             operations = setOf(
                 OpenAPIOperation(
                     path = path,
-                    method = method,
+                    method = soapAction ?: method,
                     contentType = requestContentType,
                     responseCode = responseStatus,
                     protocol = protocol,
@@ -1198,7 +1200,7 @@ class HttpStub(
         try {
             server.stop(gracePeriodMillis = timeoutMillis, timeoutMillis = max(timeoutMillis, forceTimeoutMillis))
         } finally {
-            if (SpecmaticProtocol.HTTP in protocols) generateReports()
+            if (SpecmaticProtocol.HTTP in protocols || SpecmaticProtocol.SOAP in protocols) generateReports()
         }
     }
 
@@ -1259,7 +1261,8 @@ class HttpStub(
                     scenario.sourceRepositoryBranch,
                     scenario.specification ?: feature.path,
                     scenario.protocol,
-                    scenario.specType
+                    scenario.specType,
+                    scenario.soapActionUnescaped.takeIf { scenario.protocol == SpecmaticProtocol.SOAP },
                 )
             }
         }
