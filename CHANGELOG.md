@@ -32,6 +32,10 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+### Fixed
+
+- Mocks loaded only from WSDL specifications now write a mock usage report when they stop, with one entry per SOAP operation identified by its SOAP action. Previously a WSDL-only mock produced no usage report.
+
 ## 2.58.0 (2026-12-02)
 
 ### Added
