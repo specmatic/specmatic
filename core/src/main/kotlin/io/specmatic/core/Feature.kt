@@ -1155,6 +1155,9 @@ data class Feature(
     fun negativeTestScenariosWithDecision(scenarios: Sequence<Decision<Scenario, Scenario>>, originalScenarios: List<Scenario>): Sequence<Decision<ReturnValue<Scenario>, Scenario>> {
         return scenarios.mapNotNull { scenarioDecision ->
             val scenario = if (scenarioDecision is Decision.Execute) scenarioDecision.value else scenarioDecision.context
+            // A negative test passes only when the response matches a 4xx or default response declared in the contract.
+            // WSDL cannot declare one (SOAP reports errors as faults), so negative SOAP tests could never pass.
+            if (scenario.protocol == SpecmaticProtocol.SOAP) return@mapNotNull null
             val badRequestOrDefault = getBadRequestsOrDefault(scenario)
             if (badRequestOrDefaultWasFilteredOut(badRequestOrDefault, scenario, originalScenarios)) {
                 return@mapNotNull null
