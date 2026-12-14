@@ -2852,7 +2852,7 @@ paths:
         fun `should load and serve expectations from the implicit_examples_directory over the inline_example based expectation`() =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_implicit_examples/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = emptyList()
             ) { stub ->
                 val request = HttpRequest(
@@ -2874,7 +2874,7 @@ paths:
         fun `should load and serve expectations from the explicit_examples_directory over the implicit_examples_directory based expectation`() =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_explicit_examples/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = listOf("src/test/resources/stub_with_explicit_examples/common")
             ) { stub ->
                 val request = HttpRequest(
@@ -2896,7 +2896,7 @@ paths:
         fun `should load and serve expectations from the implicit_directory_within_explicit_examples_directory over the orphaned expectation from explicit_examples_directory`() =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_implicit_example_from_explicit_dir/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = listOf("src/test/resources/stub_with_implicit_example_from_explicit_dir/common")
             ) { stub ->
                 val request = HttpRequest(
@@ -2927,7 +2927,7 @@ paths:
         ) =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_multiple_explicit_example_dirs/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = directories.split(",").filter { it.isNotBlank() }.map {
                     "src/test/resources/stub_with_multiple_explicit_example_dirs/$it"
                 }
@@ -4645,7 +4645,7 @@ Then status 200
 
     private fun stubTest(
         configYaml: String,
-        port: Int = 9000,
+        port: Int = testPort(),
         dataDirPaths: List<String> = emptyList(),
         runTest: (ContractStub) -> Unit,
     ) {
