@@ -32,6 +32,10 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+### Fixed
+
+- WSDL mocks whose specification path is configured as a relative path (for example `./contracts/service.wsdl`) now start on the base URL configured for them instead of falling back to the default port 9000.
+
 ## 2.58.0 (2026-12-02)
 
 ### Added
