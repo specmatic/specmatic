@@ -53,6 +53,29 @@ private const val STUB_SHUTDOWN_TIMEOUT = 0L
 
 internal class HttpStubTest {
     @Test
+    fun `should serve a WSDL on its configured port when the contract source path is relative`() {
+        val contractPath = "./src/test/resources/wsdl/hello.wsdl"
+        val feature = parseContractFileToFeature(contractPath, specmaticConfig = SpecmaticConfig())
+        val configuredPort = testPort()
+        val fallbackPort = testPort(1)
+        val configuredUrl = "http://localhost:$configuredPort"
+        val contracts = listOf(ContractPathData(".", contractPath, baseUrl = configuredUrl))
+
+        HttpStub(
+            features = listOf(feature),
+            port = fallbackPort,
+            specToStubBaseUrlMap = contracts.specToBaseUrlMap()
+        ).use { stub ->
+            assertThat(stub.specToBaseUrlMap).containsEntry(feature.path, configuredUrl)
+            val request = feature.scenarios.first().let { scenario ->
+                scenario.httpRequestPattern.generate(Resolver(newPatterns = scenario.patterns))
+            }
+
+            assertThat(LegacyHttpClient(configuredUrl).execute(request).status).isEqualTo(200)
+        }
+    }
+
+    @Test
     fun `should route root and nested synthetic features on the same port`() {
         val rootFeature = OpenApiSpecification.fromYAML(
             """

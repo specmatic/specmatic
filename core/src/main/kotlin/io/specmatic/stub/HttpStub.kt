@@ -247,12 +247,19 @@ class HttpStub(
         }
     }
 
-    val specToBaseUrlMap: Map<String, String> = getValidatedBaseUrlsOrExit(
-        features.associate {
-            val baseUrl = specToStubBaseUrlMap[it.path] ?: endPointFromHostAndPort(host, port, keyDataRegistry.hasAny())
-            it.path to baseUrl
+    val specToBaseUrlMap: Map<String, String> = run {
+        val configuredUrlsByCanonicalPath by lazy {
+            specToStubBaseUrlMap.mapKeys { (path, _) -> File(path).canonicalPath }
         }
-    )
+        getValidatedBaseUrlsOrExit(
+            features.associate { feature ->
+                val baseUrl = specToStubBaseUrlMap[feature.path]
+                    ?: configuredUrlsByCanonicalPath[File(feature.path).canonicalPath]
+                    ?: endPointFromHostAndPort(host, port, keyDataRegistry.hasAny())
+                feature.path to baseUrl
+            }
+        )
+    }
 
     private val httpStubHandlers = HttpStubHandlers(
         features = features,
