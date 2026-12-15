@@ -1,6 +1,5 @@
 package io.specmatic.core.examples.module
 
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.core.*
 import io.specmatic.core.examples.server.ExampleMismatchMessages
 import io.specmatic.core.examples.server.SchemaExample
@@ -9,18 +8,19 @@ import io.specmatic.core.log.logger
 import io.specmatic.core.utilities.exceptionCauseMessage
 import io.specmatic.core.value.NullValue
 import io.specmatic.mock.PARTIAL
+import io.specmatic.mock.ScenarioStub
 import java.io.File
 import kotlin.system.exitProcess
 
 data class ScenarioExampleMatch<T>(val example: T, val result: Result)
 class ExampleModule(private val specmaticConfig: SpecmaticConfig) {
-    fun getExistingExampleFiles(feature: Feature, scenario: Scenario, examples: List<ExampleFromFile>): List<Pair<ExampleFromFile, Result>> {
+    fun getExistingExampleFiles(feature: Feature, scenario: Scenario, examples: List<ScenarioStub>): List<Pair<ScenarioStub, Result>> {
         val results = matchExamplesForScenario(
             feature = feature,
             scenario = scenario,
             examples = examples,
-            requestOf = { it.request },
-            responseOf = { it.response },
+            requestOf = { it.requestElsePartialRequest() },
+            responseOf = { it.responseElsePartialResponse() },
             isPartial = { it.isPartial() }
         )
 
@@ -77,23 +77,23 @@ class ExampleModule(private val specmaticConfig: SpecmaticConfig) {
             .flatMap { it.jsonFilesRecursively() }
     }
 
-    fun getExamplesFor(contractFile: File, strictMode: Boolean = true): List<ExampleFromFile> {
+    fun getExamplesFor(contractFile: File, strictMode: Boolean = true): List<ScenarioStub> {
         return getExamplesDirPaths(contractFile)
             .filter { it.isDirectory }
             .flatMap { getExamplesFromDir(it, strictMode) }
-            .distinctBy { it.file.normalizedPath() }
+            .distinctBy { it.requireSourceFile().normalizedPath() }
     }
 
-    fun getExamplesFromDir(dir: File, strictMode: Boolean = true): List<ExampleFromFile> {
+    fun getExamplesFromDir(dir: File, strictMode: Boolean = true): List<ScenarioStub> {
         return getExamplesFromFiles(dir.jsonFilesRecursively(), strictMode)
     }
 
-    fun getExamplesFromFiles(files: List<File>, strictMode: Boolean = true): List<ExampleFromFile> {
+    fun getExamplesFromFiles(files: List<File>, strictMode: Boolean = true): List<ScenarioStub> {
         return files.mapNotNull { exampleFromFile(it, strictMode) }
     }
 
-    fun exampleFromFile(file: File, strictMode: Boolean = true): ExampleFromFile? {
-        return ExampleFromFile.fromFile(file, strictMode).realise(
+    fun exampleFromFile(file: File, strictMode: Boolean = true): ScenarioStub? {
+        return ScenarioStub.loadExample(file, strictMode).realise(
             orFailure = { null },
             hasValue = { example, _ -> example },
             orException = { err -> consoleDebug(exceptionCauseMessage(err.t)); null },
