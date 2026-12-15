@@ -2081,6 +2081,17 @@ internal class XMLPatternTest {
     }
 
     @Test
+    fun `parsing empty or malformed xml reports a contract mismatch`() {
+        val type = XMLPattern("<account><id>(number)</id></account>")
+
+        listOf("", "<account><id>10</id>").forEach { body ->
+            assertThatThrownBy { type.parse(body, Resolver()) }
+                .isInstanceOf(ContractException::class.java)
+                .hasMessageContaining("Could not parse xml")
+        }
+    }
+
+    @Test
     fun `unbound namespace should be parsed`() {
         val xml = """<ns1:name>(string)</ns1:name>"""
         val type = parsedPattern(xml)
