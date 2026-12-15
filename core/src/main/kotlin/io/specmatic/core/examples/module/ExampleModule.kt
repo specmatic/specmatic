@@ -81,7 +81,7 @@ class ExampleModule(private val specmaticConfig: SpecmaticConfig) {
         return getExamplesDirPaths(contractFile)
             .filter { it.isDirectory }
             .flatMap { getExamplesFromDir(it, strictMode) }
-            .distinctBy { File(it.filePath.orEmpty()).normalizedPath() }
+            .distinctBy { it.requireSourceFile().normalizedPath() }
     }
 
     fun getExamplesFromDir(dir: File, strictMode: Boolean = true): List<ScenarioStub> {

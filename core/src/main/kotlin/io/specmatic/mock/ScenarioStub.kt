@@ -63,6 +63,29 @@ data class ScenarioStub(
 
     fun responseElsePartialResponse() = partial?.response ?: response
 
+    val sourceFile: File? = filePath?.takeIf(String::isNotBlank)?.let(::File)
+
+    fun requireSourceFile(): File {
+        return sourceFile ?: throw IllegalStateException("""
+        |Something went wrong while processing example "$exampleIdentifier".
+        |Its source file could not be determined. Please report this error to the Specmatic team.
+        |""".trimMargin().trimEnd())
+    }
+
+    private val exampleApiDescription: String = run {
+        val request = requestElsePartialRequest()
+        val response = responseElsePartialResponse()
+
+        val methodOrSoapAction = request.getHeader(BreadCrumb.SOAP_ACTION.value) ?: request.method.orEmpty()
+        val contentTypeDescription = listOfNotNull(
+            request.contentType()?.let { "requestContentType $it" },
+            response.contentType()?.let { "responseContentType $it" },
+        ).takeIf { it.isNotEmpty() }?.joinToString(prefix = "(", separator = ", ", postfix = ")")
+
+        listOfNotNull("$methodOrSoapAction ${request.path} -> ${response.status}", contentTypeDescription)
+            .joinToString(" ")
+    }
+
     fun response() = getHttpResponse()
 
     fun requestBody(): Value? = requestElsePartialRequest().body.takeUnless { it === EmptyString }
@@ -108,6 +131,10 @@ data class ScenarioStub(
     val name: String? = this.data.jsonObject["name"]?.toStringLiteral() ?: partial?.name
 
     val nameOrFileName: String? = runCatching { name ?: filePath?.let(::File)?.nameWithoutExtension }.getOrNull()
+
+    val exampleIdentifier: String = name?.takeIf(String::isNotBlank)
+        ?: runCatching { filePath?.let(::File)?.nameWithoutExtension }.getOrNull()?.takeIf(String::isNotBlank)
+        ?: exampleApiDescription
 
     fun withName(name: String): ScenarioStub {
         return copy(data = data.copy(jsonObject = data.jsonObject + mapOf("name" to StringValue(name))))

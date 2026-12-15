@@ -84,6 +84,58 @@ internal class ScenarioStubKtTest {
         }
 
         @Test
+        fun `required source file reports the example name when available`() {
+            val example = ScenarioStub(
+                request = HttpRequest(method = "GET", path = "/orders"),
+                response = HttpResponse(status = 200),
+            ).withName("named\norder example")
+
+            assertThat(example.exampleIdentifier).isEqualTo("named\norder example")
+            assertThat(example.sourceFile).isNull()
+            assertThat(example.copy(filePath = "examples/orders.json").sourceFile)
+                .isEqualTo(File("examples/orders.json"))
+
+            assertThat(example.copy(filePath = " ").sourceFile).isNull()
+            assertThatThrownBy { example.requireSourceFile() }
+                .isInstanceOf(IllegalStateException::class.java)
+                .hasMessage(
+                    """
+                    Something went wrong while processing example "named
+                    order example".
+                    Its source file could not be determined. Please report this error to the Specmatic team.
+                    """.trimIndent()
+                )
+        }
+
+        @Test
+        fun `required source file falls back to the full api description`() {
+            val example = ScenarioStub(
+                request = HttpRequest(
+                    method = "POST",
+                    path = "/orders?debug=true",
+                    headers = mapOf(CONTENT_TYPE to "application/json; charset=utf-8"),
+                ),
+                response = HttpResponse(
+                    status = 201,
+                    headers = mapOf(CONTENT_TYPE to "application/json; charset=utf-8"),
+                ),
+            )
+
+            assertThat(example.copy(filePath = "examples/orders.json").exampleIdentifier).isEqualTo("orders")
+            assertThat(example.exampleIdentifier)
+                .isEqualTo("POST /orders?debug=true -> 201 (requestContentType application/json; charset=utf-8, responseContentType application/json; charset=utf-8)")
+
+            assertThatThrownBy { example.requireSourceFile() }
+                .isInstanceOf(IllegalStateException::class.java)
+                .hasMessage(
+                    """
+                    Something went wrong while processing example "POST /orders?debug=true -> 201 (requestContentType application/json; charset=utf-8, responseContentType application/json; charset=utf-8)".
+                    Its source file could not be determined. Please report this error to the Specmatic team.
+                    """.trimIndent()
+                )
+        }
+
+        @Test
         fun `rows and bodies use the entire partial request and response`(@TempDir dir: File) {
             val request = HttpRequest(method = "POST", path = "/partial", headers = linkedMapOf("soapaction" to "action", "same" to "header", "(REQUEST-BODY)" to "header-body"), body = StringValue("payload"), queryParams = QueryParameters(listOf("same" to "query", "other" to "42")))
             val response = HttpResponse(status = 201, body = StringValue("partial response"))
