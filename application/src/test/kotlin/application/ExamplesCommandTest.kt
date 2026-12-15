@@ -254,6 +254,100 @@ paths:
     inner class ValidateTests {
         private val specFile = File("src/test/resources/specifications/simpleSpec/spec.yaml")
 
+        @ParameterizedTest
+        @CsvSource("missing.yaml,does not exist", "directory.yml,Cannot read", "invalid.txt,valid extension")
+        fun `invalid overlay files fail with a diagnostic`(name: String, reason: String, @TempDir directory: File) {
+            directory.resolve("directory.yml").mkdir()
+            directory.resolve("invalid.txt").createNewFile()
+
+            val (output, code) = validate("--spec-file", specFile.path, "--overlay-file", directory.resolve(name).path)
+
+            assertThat(code).isEqualTo(1)
+            assertThat(output).contains(name, reason)
+        }
+
+        @Test
+        fun `overlay requires a single spec and excludes specs directory`(@TempDir directory: File) {
+            val overlay = changeNameType(directory, "string")
+            val specs = arrayOf("--specs-dir", directory.path)
+            val both = arrayOf("--spec-file", specFile.path, *specs)
+            for (args in listOf(emptyArray(), specs, both)) {
+                val (output, code) = validate("--overlay-file", overlay.path, *args)
+                assertThat(code).isEqualTo(1)
+                assertThat(output).contains("--overlay-file", "--spec-file", "--specs-dir")
+            }
+        }
+
+        @Test
+        fun `JSON overlay repairs specification before validity check`(@TempDir directory: File) {
+            val spec = directory.resolve("api.yaml")
+            spec.writeText(specFile.readText().replace("  title: Simple API", ""))
+            val overlay = directory.resolve("repair.json")
+            overlay.writeText("""{"actions":[{"target":"$.info","update":{"title":"Repaired"}}]}""")
+
+            val (failure, status) = validate("--spec-file", spec.path)
+            assertThat(status).isEqualTo(1)
+            assertThat(failure).contains("title")
+
+            val (output, code) = validate("--spec-file", spec.path, "--overlay-file", overlay.path, "--examples-to-validate", "INLINE")
+            assertThat(code).isZero()
+            assertThat(output).contains("All 1 example(s) are valid")
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = ["INLINE", "EXTERNAL", "BOTH", "directory"])
+        fun `overlay applies to the selected examples`(mode: String, @TempDir directory: File) {
+            val overlay = changeNameType(directory, "integer", "consumer.yml")
+            val selection = if (mode == "directory")
+                arrayOf("--examples-dir", specFile.resolveSibling("spec_examples").path)
+            else
+                arrayOf("--examples-to-validate", mode)
+
+            val (output, code) = validate("--spec-file", specFile.path, "--overlay-file", overlay.path, *selection)
+
+            assertThat(code).isEqualTo(1)
+            if (mode == "INLINE" || mode == "BOTH") assertThat(output).contains("John")
+            if (mode != "INLINE") assertThat(output).contains("Jane")
+        }
+
+        @Test
+        fun `implicit overlay overrides explicit overlay`(@TempDir directory: File) {
+            val spec = specFile.copyTo(directory.resolve("api.yaml"))
+            val overlay = changeNameType(directory, "integer")
+            changeNameType(directory, "string", "api_overlay.yaml")
+
+            val (output, code) = validate("--spec-file", spec.path, "--overlay-file", overlay.path, "--examples-to-validate", "INLINE")
+
+            assertThat(code).isZero()
+            assertThat(output).contains("All 1 example(s) are valid")
+        }
+
+        private fun validate(vararg args: String) = captureStandardOutput(redirectStdErrToStdout = true) {
+            CommandLine(ExamplesCommand()).execute("validate", *args)
+        }
+
+        private fun changeNameType(directory: File, type: String, filename: String = "consumer.yaml") =
+            directory.resolve(filename).apply {
+                writeText("""
+                    actions:
+                      - target: "$..properties.name"
+                        update:
+                          type: $type
+                """.trimIndent())
+            }
+
+        @Test
+        fun `single example uses the selected overlay only when requested`(@TempDir directory: File) {
+            val example = specFile.resolveSibling("spec_examples/JANE.json")
+            val args = arrayOf("--contract-file", specFile.path, "--example-file", example.path)
+            assertThat(validate(*args).second).isZero()
+
+            val overlay = changeNameType(directory, "integer")
+            val (output, code) = validate(*args, "--overlay-file", overlay.path)
+            assertThat(code).isEqualTo(1)
+            assertThat(output).contains("Jane")
+        }
+
         @Test
         fun `should validate both inline and external examples by default`() {
             val command = ExamplesCommand.Validate().also { it.contractFile = specFile }

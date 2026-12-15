@@ -321,9 +321,16 @@ class OpenApiSpecification(
             }
         }
 
-        fun checkSpecValidity(openApiFilePath: String, lenientMode: Boolean = false) {
+        private fun String.applyOverlays(openApiFilePath: String, overlayContent: String): String =
+            applyOverlay(overlayContent).applyOverlay(getImplicitOverlayContent(openApiFilePath))
+
+        fun checkSpecValidity(openApiFilePath: String, lenientMode: Boolean = false) =
+            checkSpecValidity(openApiFilePath, lenientMode, null)
+
+        fun checkSpecValidity(openApiFilePath: String, lenientMode: Boolean, overlayContent: String?) {
+            val yaml = checkExists(File(openApiFilePath)).readText()
             val preprocessedYaml = preprocessYamlForParser(
-                yaml = checkExists(File(openApiFilePath)).readText(),
+                yaml = if (overlayContent == null) yaml else yaml.applyOverlays(openApiFilePath, overlayContent),
                 collectorContext = CollectorContext()
             )
             val parseResult: SwaggerParseResult = OpenApiParser.parseOpenApiV3Content(
@@ -362,8 +369,7 @@ class OpenApiSpecification(
             exampleDirPaths: List<String> = emptyList()
         ): OpenApiSpecification {
             val collectorContext = CollectorContext()
-            val implicitOverlayFile = getImplicitOverlayContent(openApiFilePath)
-            val mergedYaml = yamlContent.applyOverlay(overlayContent).applyOverlay(implicitOverlayFile)
+            val mergedYaml = yamlContent.applyOverlays(openApiFilePath, overlayContent)
             val preprocessedYaml = preprocessYamlForParser(mergedYaml, collectorContext)
 
             val parseResult = parseWithReferences(
