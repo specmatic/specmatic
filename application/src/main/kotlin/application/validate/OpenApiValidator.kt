@@ -1,6 +1,5 @@
 package application.validate
 
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.FailureReason
 import io.specmatic.core.Feature
@@ -10,6 +9,7 @@ import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.examples.module.ExampleValidationModule
 import io.specmatic.core.parseContractFileToFeature
 import io.specmatic.core.pattern.toFailure
+import io.specmatic.mock.ScenarioStub
 import java.io.File
 
 class OpenApiValidator: Validator<Feature> {
@@ -48,7 +48,7 @@ class OpenApiValidator: Validator<Feature> {
 
     override fun validateExamples(feature: Feature, files: List<File>, specmaticConfig: SpecmaticConfig): Result {
         val examples = files.mapNotNull { exampleFile ->
-            ExampleFromFile.fromFile(exampleFile, strictMode = false).realise(
+            ScenarioStub.loadExample(exampleFile, strictMode = false).realise(
                 hasValue = { it, _ -> it }, orFailure = { null }, orException = { null }
             )
         }

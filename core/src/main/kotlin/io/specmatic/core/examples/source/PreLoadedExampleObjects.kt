@@ -1,6 +1,5 @@
 package io.specmatic.core.examples.source
 
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.log.LogStrategy
@@ -20,8 +19,7 @@ class PreLoadedExampleObjects(
         private val noLogStrategy = Verbose(NoLogPrinter())
         fun transform(examples: List<ScenarioStub>, specmaticConfig: SpecmaticConfig): Map<OpenApiSpecification.OperationIdentifier, List<Row>> {
             return examples.map {
-                val exampleFromFile = ExampleFromFile(it)
-                OpenApiSpecification.OperationIdentifier(exampleFromFile) to exampleFromFile.toRow(specmaticConfig, noLogStrategy)
+                OpenApiSpecification.OperationIdentifier(it) to it.toRow(specmaticConfig, noLogStrategy)
             }.groupBy { (operationIdentifier, _) -> operationIdentifier }.mapValues { (_, value) ->
                 value.map { it.second }
             }

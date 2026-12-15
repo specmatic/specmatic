@@ -5,6 +5,8 @@ import io.specmatic.core.*
 import io.specmatic.core.examples.preprocessor.ExamplePreProcessResult
 import io.specmatic.core.examples.preprocessor.PreProcessorAttributes
 import io.specmatic.core.examples.preprocessor.ExamplePreProcessor
+import io.specmatic.core.examples.server.SchemaExample
+import io.specmatic.core.log.LogStrategy
 import io.specmatic.core.log.logger
 import io.specmatic.core.pattern.*
 import io.specmatic.core.utilities.exceptionCauseMessage
@@ -61,7 +63,66 @@ data class ScenarioStub(
 
     fun responseElsePartialResponse() = partial?.response ?: response
 
+    val sourceFile: File? = filePath?.takeIf(String::isNotBlank)?.let(::File)
+
+    fun requireSourceFile(): File {
+        return sourceFile ?: throw IllegalStateException("""
+        |Something went wrong while processing example "$exampleIdentifier".
+        |Its source file could not be determined. Please report this error to the Specmatic team.
+        |""".trimMargin().trimEnd())
+    }
+
+    private val exampleApiDescription: String = run {
+        val request = requestElsePartialRequest()
+        val response = responseElsePartialResponse()
+
+        val methodOrSoapAction = request.getHeader(BreadCrumb.SOAP_ACTION.value) ?: request.method.orEmpty()
+        val contentTypeDescription = listOfNotNull(
+            request.contentType()?.let { "requestContentType $it" },
+            response.contentType()?.let { "responseContentType $it" },
+        ).takeIf { it.isNotEmpty() }?.joinToString(prefix = "(", separator = ", ", postfix = ")")
+
+        listOfNotNull("$methodOrSoapAction ${request.path} -> ${response.status}", contentTypeDescription)
+            .joinToString(" ")
+    }
+
     fun response() = getHttpResponse()
+
+    fun requestBody(): Value? = requestElsePartialRequest().body.takeUnless { it === EmptyString }
+
+    fun responseBody(): Value? = responseElsePartialResponse().body.takeUnless { it === EmptyString }
+
+    fun toRow(specmaticConfig: SpecmaticConfig = SpecmaticConfig(), logger: LogStrategy = io.specmatic.core.log.logger): Row {
+        val file = File(filePath.orEmpty())
+        val canonicalPath = file.canonicalPath
+        logger.log("Loading test file $canonicalPath")
+
+        val examples = rowColumns()
+        return Row(
+            scenarioStub = this,
+            fileSource = canonicalPath,
+            isPartial = partial != null,
+            values = examples.values.toList(),
+            columnNames = examples.keys.toList(),
+            name = name ?: file.nameWithoutExtension,
+            responseExample = responseElsePartialResponse(),
+            requestExample = getRequestWithAdditionalParamsIfAny(
+                additionalExampleParamsFilePath = specmaticConfig.getAdditionalExampleParamsFilePath()
+            ),
+        )
+    }
+
+    private fun rowColumns(): Map<String, String> {
+        val request = requestElsePartialRequest()
+        val headers = request.headers.mapKeys { (key, _) ->
+            if (!key.equals(BreadCrumb.SOAP_ACTION.value, ignoreCase = true)) return@mapKeys key
+            BreadCrumb.SOAP_ACTION.value
+        }
+
+        val query = request.queryParams.asValueMap().mapValues { it.value.toStringLiteral() }
+        val body = requestBody()?.let { mapOf("(REQUEST-BODY)" to it.toStringLiteral()) } ?: emptyMap()
+        return headers.plus(query).plus(body)
+    }
 
     fun isPartial() = partial != null
 
@@ -70,6 +131,10 @@ data class ScenarioStub(
     val name: String? = this.data.jsonObject["name"]?.toStringLiteral() ?: partial?.name
 
     val nameOrFileName: String? = runCatching { name ?: filePath?.let(::File)?.nameWithoutExtension }.getOrNull()
+
+    val exampleIdentifier: String = name?.takeIf(String::isNotBlank)
+        ?: runCatching { filePath?.let(::File)?.nameWithoutExtension }.getOrNull()?.takeIf(String::isNotBlank)
+        ?: exampleApiDescription
 
     fun withName(name: String): ScenarioStub {
         return copy(data = data.copy(jsonObject = data.jsonObject + mapOf("name" to StringValue(name))))
@@ -372,6 +437,16 @@ data class ScenarioStub(
     }
 
     companion object {
+        fun loadExample(file: File, strictMode: Boolean = true): ReturnValue<ScenarioStub> {
+            if (SchemaExample.matchesFilePattern(file)) {
+                return HasFailure("Skipping file ${file.canonicalPath}, because it contains schema-based example")
+            }
+
+            return runCatching { readFromFile(file, strictMode) }
+                .map(::HasValue)
+                .getOrElse(::HasException)
+        }
+
         fun readFromFile(file: File, strictMode: Boolean = true): ScenarioStub {
             return parse(file.readText(Charsets.UTF_8), strictMode, file.path)
         }

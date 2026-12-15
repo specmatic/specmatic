@@ -1,6 +1,5 @@
 package io.specmatic.core.examples.module
 
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.HttpResponse
@@ -83,13 +82,11 @@ class ExampleModuleTest {
                           message: { type: string }
         """.trimIndent(), "api.yaml").toFeature()
 
-        val example = ExampleFromFile(
-            ScenarioStub(
-                strictMode = false,
-                response = HttpResponse(status = 200),
-                request = HttpRequest("GET", "/hello"),
-                validationErrors = Result.Failure("validation error"),
-            )
+        val example = ScenarioStub(
+            strictMode = false,
+            response = HttpResponse(status = 200),
+            request = HttpRequest("GET", "/hello"),
+            validationErrors = Result.Failure("validation error"),
         )
 
         val scenario = feature.scenarios.single()
@@ -204,10 +201,10 @@ class ExampleModuleTest {
         )
 
         assertThat(successScenarioExamples).hasSize(4)
-        assertThat(successScenarioExamples.map { it.first.file }).containsExactlyInAnyOrderElementsOf(successExamples)
+        assertThat(successScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactlyInAnyOrderElementsOf(successExamples)
 
         assertThat(badRequestScenarioExamples).hasSize(4)
-        assertThat(badRequestScenarioExamples.map { it.first.file }).containsExactlyInAnyOrderElementsOf(badRequestExamples)
+        assertThat(badRequestScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactlyInAnyOrderElementsOf(badRequestExamples)
     }
 
     @Nested
@@ -262,11 +259,11 @@ class ExampleModuleTest {
             val allExamples = exampleModule.getExamplesFromDir(examplesDir)
             val jsonScenario = feature.scenarios.first { it.status == 200 && it.responseContentType == "application/json" }
             val jsonScenarioExamples = exampleModule.getExistingExampleFiles(feature, jsonScenario, allExamples)
-            assertThat(jsonScenarioExamples.map { it.first.file }).containsExactly(jsonExampleFile)
+            assertThat(jsonScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(jsonExampleFile)
 
             val textScenario = feature.scenarios.first { it.status == 200 && it.responseContentType == "text/plain" }
             val textScenarioExamples = exampleModule.getExistingExampleFiles(feature, textScenario, allExamples)
-            assertThat(textScenarioExamples.map { it.first.file }).containsExactly(textExampleFile)
+            assertThat(textScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(textExampleFile)
         }
 
         @Test
@@ -320,11 +317,11 @@ class ExampleModuleTest {
             val allExamples = exampleModule.getExamplesFromDir(examplesDir)
             val jsonScenario = feature.scenarios.first { it.method == "POST" && it.path == "/hello" && it.requestContentType == "application/json" }
             val jsonScenarioExamples = exampleModule.getExistingExampleFiles(feature, jsonScenario, allExamples)
-            assertThat(jsonScenarioExamples.map { it.first.file }).containsExactly(jsonExampleFile)
+            assertThat(jsonScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(jsonExampleFile)
 
             val textScenario = feature.scenarios.first { it.method == "POST" && it.path == "/hello" && it.requestContentType == "text/plain" }
             val textScenarioExamples = exampleModule.getExistingExampleFiles(feature, textScenario, allExamples)
-            assertThat(textScenarioExamples.map { it.first.file }).containsExactly(textExampleFile)
+            assertThat(textScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(textExampleFile)
         }
 
         @Test
@@ -377,11 +374,11 @@ class ExampleModuleTest {
             val allExamples = exampleModule.getExamplesFromDir(examplesDir)
             val getScenario = feature.scenarios.first { it.method == "GET" && it.path == "/hello" && it.status == 200 }
             val getScenarioExamples = exampleModule.getExistingExampleFiles(feature, getScenario, allExamples)
-            assertThat(getScenarioExamples.map { it.first.file }).containsExactly(getExampleFile)
+            assertThat(getScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(getExampleFile)
 
             val postScenario = feature.scenarios.first { it.method == "POST" && it.path == "/hello" && it.status == 200 }
             val postScenarioExamples = exampleModule.getExistingExampleFiles(feature, postScenario, allExamples)
-            assertThat(postScenarioExamples.map { it.first.file }).containsExactly(postExampleFile)
+            assertThat(postScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(postExampleFile)
         }
 
         @Test
@@ -435,11 +432,11 @@ class ExampleModuleTest {
             val allExamples = exampleModule.getExamplesFromDir(examplesDir)
             val ordersScenario = feature.scenarios.first { it.method == "GET" && it.path == "/orders" && it.status == 200 }
             val ordersScenarioExamples = exampleModule.getExistingExampleFiles(feature, ordersScenario, allExamples)
-            assertThat(ordersScenarioExamples.map { it.first.file }).containsExactly(ordersExampleFile)
+            assertThat(ordersScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(ordersExampleFile)
 
             val customersScenario = feature.scenarios.first { it.method == "GET" && it.path == "/customers" && it.status == 200 }
             val customersScenarioExamples = exampleModule.getExistingExampleFiles(feature, customersScenario, allExamples)
-            assertThat(customersScenarioExamples.map { it.first.file }).containsExactly(customersExampleFile)
+            assertThat(customersScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(customersExampleFile)
         }
 
         @Test
@@ -490,11 +487,11 @@ class ExampleModuleTest {
             val allExamples = exampleModule.getExamplesFromDir(examplesDir)
             val okScenario = feature.scenarios.first { it.method == "GET" && it.path == "/hello" && it.status == 200 }
             val okScenarioExamples = exampleModule.getExistingExampleFiles(feature, okScenario, allExamples)
-            assertThat(okScenarioExamples.map { it.first.file }).containsExactly(okExampleFile)
+            assertThat(okScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(okExampleFile)
 
             val badRequestScenario = feature.scenarios.first { it.method == "GET" && it.path == "/hello" && it.status == 400 }
             val badRequestScenarioExamples = exampleModule.getExistingExampleFiles(feature, badRequestScenario, allExamples)
-            assertThat(badRequestScenarioExamples.map { it.first.file }).containsExactly(badRequestExampleFile)
+            assertThat(badRequestScenarioExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(badRequestExampleFile)
         }
 
         @Test
@@ -535,7 +532,7 @@ class ExampleModuleTest {
 
             val allExamples = exampleModule.getExamplesFromDir(examplesDir)
             val matchedExamples = exampleModule.getExistingExampleFiles(feature, scenario, allExamples)
-            assertThat(matchedExamples.map { it.first.file }).containsExactly(mismatchedExampleFile)
+            assertThat(matchedExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(mismatchedExampleFile)
         }
 
         @Test
@@ -589,7 +586,7 @@ class ExampleModuleTest {
             val scenario = feature.scenarios.single { it.method == "PUT" && it.path == "/orders" && it.status == 405 }
             val matchedExamples = exampleModule.getExistingExampleFiles(feature, scenario, allExamples)
 
-            assertThat(matchedExamples.map { it.first.file }).containsExactly(exampleFile)
+            assertThat(matchedExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(exampleFile)
             assertThat(matchedExamples.single().second.reportString())
                 .contains("Expected method not to be one of GET, PUT")
         }
@@ -635,7 +632,7 @@ class ExampleModuleTest {
             val scenario = feature.scenarios.single { it.method == "POST" && it.path == "/orders" && it.status == 415 }
             val matchedExamples = exampleModule.getExistingExampleFiles(feature, scenario, allExamples)
 
-            assertThat(matchedExamples.map { it.first.file }).containsExactly(exampleFile)
+            assertThat(matchedExamples.map { File(it.first.filePath.orEmpty()) }).containsExactly(exampleFile)
             assertThat(matchedExamples.single().second.reportString())
                 .contains("Request Content-Type \"application/json\" is supported by the specification")
         }
@@ -721,7 +718,7 @@ class ExampleModuleTest {
         }
 
         val module = ExampleModule(specmaticConfig)
-        val loadedExamples = module.getExamplesFor(contractFile).map { it.file.name }
+        val loadedExamples = module.getExamplesFor(contractFile).map { File(it.filePath.orEmpty()).name }
 
         assertThat(loadedExamples).containsExactlyInAnyOrder("configured.json", "nested-configured.json", "implicit.json")
     }

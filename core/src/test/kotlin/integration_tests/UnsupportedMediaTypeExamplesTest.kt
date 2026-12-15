@@ -1,7 +1,6 @@
 package integration_tests
 
 import io.specmatic.testPort
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.conversions.OpenApiLintViolations
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.conversions.lenient.CollectorContext
@@ -597,7 +596,7 @@ class UnsupportedMediaTypeExamplesTest {
             requestContentType = "text/plain"
         )
 
-        val operationIdentifier = OpenApiSpecification.OperationIdentifier(ExampleFromFile(exampleFile, strictMode = false))
+        val operationIdentifier = OpenApiSpecification.OperationIdentifier(ScenarioStub.readFromFile(exampleFile, strictMode = false))
 
         assertThat(operationIdentifier.requestContentType).isEqualTo("text/plain")
         assertThat(operationIdentifier.responseStatus).isEqualTo(415)

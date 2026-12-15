@@ -1,6 +1,5 @@
 package io.specmatic.core.examples.module
 
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.core.*
 import io.specmatic.core.examples.server.ExampleMismatchMessages
 import io.specmatic.core.examples.server.ScenarioFilter
@@ -26,17 +25,8 @@ class ExampleValidationModule(private val lenientMode: Boolean = false, private 
     fun validateProjectedInlineExample(feature: Feature, example: ScenarioStub): Result {
         return Result.fromResults(
             listOf(
-                validateProjectedInlineExampleStructure(example.toJSON()),
+                validateProjectedInlineExampleStructure(example.rawJsonData),
                 validateExample(feature, example)
-            )
-        )
-    }
-
-    fun validateProjectedInlineExample(feature: Feature, example: ExampleFromFile): Result {
-        return Result.fromResults(
-            listOf(
-                validateProjectedInlineExampleStructure(example.json),
-                validateExample(feature, example),
             )
         )
     }
@@ -113,11 +103,11 @@ class ExampleValidationModule(private val lenientMode: Boolean = false, private 
         )
     }
 
-    fun validateExample(contractFile: File, exampleFile: ExampleFromFile): ValidationResult {
+    fun validateExample(contractFile: File, example: ScenarioStub): ValidationResult {
         val feature = parseContractFileToFeature(contractFile, specmaticConfig = specmaticConfig, lenientMode = lenientMode)
         return ValidationResult(
-            exampleValidationResult = validateExample(feature, exampleFile),
-            hookValidationResult = callLifecycleHook(feature, listOf(exampleFile))
+            exampleValidationResult = validateExample(feature, example),
+            hookValidationResult = callLifecycleHook(feature, listOf(example))
         )
     }
 
@@ -135,22 +125,6 @@ class ExampleValidationModule(private val lenientMode: Boolean = false, private 
         val result = validateExampleReturningResults(feature, scenarioStub).toResultIfAnyWithCauses()
         val scenarioResultWithBreadCrumb = scenarioStub.breadCrumbIfPartial(result)
         return Result.fromResults(listOf(scenarioStub.validationErrors, scenarioResultWithBreadCrumb))
-    }
-
-    fun validateExample(feature: Feature, example: ExampleFromFile): Result {
-        LicenseResolver.utilize(
-            product = LicensedProduct.OPEN_SOURCE,
-            feature = SpecmaticFeature.EXAMPLES_VALIDATED,
-            protocol = listOf(feature.protocol)
-        )
-
-        val scenarioResult = feature.matchResultFlagBased(
-            scenarioStub = example.scenarioStub,
-            mismatchMessages = ExampleMismatchMessages,
-        ).toResultIfAnyWithCauses()
-
-        val scenarioResultWithBreadCrumb = example.breadCrumbIfPartial(scenarioResult)
-        return Result.fromResults(listOf(example.validationErrors, scenarioResultWithBreadCrumb))
     }
 
     fun validateSchemaExample(feature: Feature, schemaExample: SchemaExample): Result {
@@ -174,7 +148,7 @@ class ExampleValidationModule(private val lenientMode: Boolean = false, private 
     }
 
     fun validateExample(feature: Feature, exampleFile: File, strictMode: Boolean = false): Result {
-        return ExampleFromFile.fromFile(exampleFile, strictMode = strictMode).realise(
+        return ScenarioStub.loadExample(exampleFile, strictMode = strictMode).realise(
             hasValue = { example, _ -> validateExample(feature, example) },
             orFailure = { validateSchemaExample(feature, exampleFile) },
             orException = { it.toHasFailure().failure }
@@ -189,24 +163,15 @@ class ExampleValidationModule(private val lenientMode: Boolean = false, private 
         )
     }
 
-    fun callLifecycleHook(feature: Feature, examples: List<ExampleFromFile>): Result {
-        val scenarioStubs = examples.map { it.scenarioStub }
+    fun callLifecycleHook(feature: Feature, examples: List<ScenarioStub>): Result {
         return LifecycleHooks.afterLoadingStaticExamples.call(
             ExamplesUsedFor.Validation,
-            listOf(Pair(feature, scenarioStubs))
+            listOf(Pair(feature, examples))
         )
     }
 }
 
 internal fun ScenarioStub.breadCrumbIfPartial(result: Result): Result {
-    return if (isPartial()) {
-        result.breadCrumb(PARTIAL)
-    } else {
-        result
-    }
-}
-
-internal fun ExampleFromFile.breadCrumbIfPartial(result: Result): Result {
     return if (isPartial()) {
         result.breadCrumb(PARTIAL)
     } else {
