@@ -494,8 +494,8 @@ components:
         })
 
         assertThat(results.success()).withFailMessage(results.report()).isTrue()
-        assertThat(petTypesSeen).containsOnly("dog", "cat")
-        assertThat(results.testCount).isEqualTo(2)
+        assertThat(petTypesSeen).containsOnly("dog", "Dog", "cat", "Cat")
+        assertThat(results.testCount).isEqualTo(4)
     }
 
     @Test
@@ -831,8 +831,8 @@ components:
             }
         })
 
-        assertThat(petTypesSeen).containsAll(listOf("dog", "cat"))
-        assertThat(results.testCount).isEqualTo(2)
+        assertThat(petTypesSeen).containsOnly("dog", "Dog", "cat", "Cat")
+        assertThat(results.testCount).isEqualTo(4)
         assertThat(results.success()).withFailMessage(results.report()).isTrue()
     }
 

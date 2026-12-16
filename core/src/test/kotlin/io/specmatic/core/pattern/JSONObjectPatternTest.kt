@@ -30,6 +30,41 @@ import java.util.stream.Stream
 
 internal class JSONObjectPatternTest {
 
+    @Test
+    fun `should retain valid numeric discriminator mapping when another mapping cannot be parsed`() {
+        val pattern = JSONObjectPattern(mapOf("petType" to NumberPattern()), typeAlias = "(Pet)")
+        val discriminator = Discriminator(
+            property = "petType",
+            values = setOf("1", "Pet"),
+            mapping = mapOf("1" to "#/components/schemas/Pet", "Pet" to "#/components/schemas/Pet")
+        )
+
+        val alternatives = discriminator.updatePatternsWithDiscriminator(listOf(pattern), Resolver())
+
+        assertThat(alternatives).hasSize(1)
+        assertThat(alternatives.single()).isInstanceOf(HasValue::class.java)
+        assertThat(alternatives.single().value.matches(parsedJSONObject("""{"petType": 1}"""), Resolver()).isSuccess()).isTrue()
+    }
+
+    @Test
+    fun `should retain only mapping values matching an already fixed discriminator`() {
+        val pattern = JSONObjectPattern(
+            mapOf("petType" to ExactValuePattern(StringValue("CAT"), discriminator = true)),
+            typeAlias = "(Cat)"
+        )
+        val discriminator = Discriminator(
+            property = "petType",
+            values = setOf("CAT", "TIGER"),
+            mapping = mapOf("CAT" to "#/components/schemas/Cat", "TIGER" to "#/components/schemas/Cat")
+        )
+
+        val alternatives = discriminator.updatePatternsWithDiscriminator(listOf(pattern), Resolver())
+
+        assertThat(alternatives).hasSize(1)
+        assertThat(alternatives.single()).isInstanceOf(HasValue::class.java)
+        assertThat(alternatives.single().value).isEqualTo(pattern)
+    }
+
     @ParameterizedTest
     @CsvSource(
         "true",

@@ -428,6 +428,64 @@ internal class AnyPatternTest {
 
     @Nested
     internal inner class RowBasedOneOfMutations {
+        @Test
+        fun `negative tests preserve example fields with a single discriminator mapping`() {
+            val petType = "CAT"
+            val name = "Misty"
+            val mapping = mapOf(petType to "#/components/schemas/Cat")
+            val pattern = AnyPattern(
+                pattern = listOf(JSONObjectPattern(
+                    mapOf("petType" to StringPattern(), "name" to StringPattern(), "age" to NumberPattern()),
+                    typeAlias = "(Cat)"
+                )),
+                discriminator = Discriminator(property = "petType", values = mapping.keys, mapping = mapping)
+            )
+            val row = Row(requestBodyJSONExample = JSONExample(
+                jsonObject = parsedJSONObject("""{"petType":"$petType","name":"$name","age":7}"""),
+                originalRow = Row()
+            ))
+
+            val negativeRequests = pattern.negativeBasedOn(row, Resolver())
+                .map { it.value.generate(Resolver()) as JSONObjectValue }
+                .filter { it.jsonObject["age"] != null && it.jsonObject["age"] !is NumberValue }
+                .toList()
+
+            assertThat(negativeRequests).isNotEmpty
+            assertThat(negativeRequests).allSatisfy { request ->
+                assertThat(request.jsonObject["name"]).isEqualTo(StringValue(name))
+                assertThat(request.jsonObject["petType"]).isEqualTo(StringValue(petType))
+            }
+        }
+
+        @Test
+        fun `negative tests preserve example fields when multiple discriminator mappings share a schema`() {
+            val petType = "TIGER"
+            val name = "Stripes"
+            val mapping = mapOf("CAT" to "#/components/schemas/Cat", "TIGER" to "#/components/schemas/Cat")
+            val pattern = AnyPattern(
+                pattern = listOf(JSONObjectPattern(
+                    mapOf("petType" to StringPattern(), "name" to StringPattern(), "age" to NumberPattern()),
+                    typeAlias = "(Cat)"
+                )),
+                discriminator = Discriminator(property = "petType", values = mapping.keys, mapping = mapping)
+            )
+            val row = Row(requestBodyJSONExample = JSONExample(
+                jsonObject = parsedJSONObject("""{"petType":"$petType","name":"$name","age":7}"""),
+                originalRow = Row()
+            ))
+
+            val negativeRequests = pattern.negativeBasedOn(row, Resolver())
+                .map { it.value.generate(Resolver()) as JSONObjectValue }
+                .filter { it.jsonObject["age"] != null && it.jsonObject["age"] !is NumberValue }
+                .toList()
+
+            assertThat(negativeRequests).isNotEmpty
+            assertThat(negativeRequests).allSatisfy { request ->
+                assertThat(request.jsonObject["name"]).isEqualTo(StringValue(name))
+                assertThat(request.jsonObject["petType"]).isEqualTo(StringValue(petType))
+            }
+        }
+
         @ParameterizedTest(name = "{0}")
         @EnumSource(OneOfVariantSelection::class)
         fun `newBasedOn routes the example only to the matching oneOf branch`(variantSelection: OneOfVariantSelection) {

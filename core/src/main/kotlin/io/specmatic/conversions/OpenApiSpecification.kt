@@ -2879,10 +2879,6 @@ class OpenApiSpecification(
         }
     }
 
-    private fun Map<String, String>.distinctByValue(): Map<String, String> {
-        return this.entries.distinctBy { it.value }.associate { it.key to it.value }
-    }
-
     private fun toSpecmaticPattern(mediaType: MediaType, jsonInFormData: Boolean = false, collectorContext: CollectorContext, contentType: String = ""): Pattern {
         val defaultSchemaDecision by lazy(LazyThreadSafetyMode.NONE) {
             when {
@@ -3201,7 +3197,7 @@ class OpenApiSpecification(
 
         val nullable = if (schema.oneOf.any { nullableEmptyObject(it) }) listOf(NullPattern) else emptyList()
         val impliedDiscriminatorMappings = schema.oneOf.impliedDiscriminatorMappings()
-        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings).distinctByValue()
+        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings)
         validateMappings(finalDiscriminatorMappings, collectorContext)
 
         return AnyPattern(
@@ -3225,7 +3221,7 @@ class OpenApiSpecification(
         }
 
         val impliedDiscriminatorMappings = schema.anyOf.impliedDiscriminatorMappings()
-        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings).distinctByValue()
+        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings)
         validateMappings(finalDiscriminatorMappings, collectorContext)
 
         return AnyOfPattern(

@@ -46,25 +46,25 @@ class Discriminator(
         patterns: List<Pattern>,
         resolver: Resolver
     ): List<ReturnValue<Pattern>> {
-        val schemaNameToDiscriminatorValueMapping =
-            mapping.mapValues { it.value.split("/").last() }.map { it.value to it.key }.toMap()
+        val mappingsBySchema = mapping.entries.groupBy { it.value.substringAfterLast('/') }
 
-        val updatedPatterns: List<ReturnValue<Pattern>> = patterns.map { pattern ->
+        return patterns.flatMap { pattern ->
             val resolved = resolvedHop(pattern, resolver)
 
             if (resolved !is JSONObjectPattern)
-                return@map HasValue(resolved)
+                return@flatMap listOf(HasValue(resolved))
 
-            val typeAlias = resolved.typeAlias ?: return@map HasValue(resolved)
+            val typeAlias = resolved.typeAlias ?: return@flatMap listOf(HasValue(resolved))
 
-            val schemaName = withoutPatternDelimiters(typeAlias)
+            val mappings = mappingsBySchema[withoutPatternDelimiters(typeAlias)]
+                ?: return@flatMap listOf(HasValue(resolved))
 
-            val discriminatorValue = schemaNameToDiscriminatorValueMapping[schemaName] ?: return@map HasValue(resolved)
-
-            resolved.updateWithDiscriminatorValue(property, discriminatorValue, resolver)
+            val alternatives = mappings.map { mapping ->
+                resolved.updateWithDiscriminatorValue(property, mapping.key, resolver)
+            }
+            val validAlternatives = alternatives.filterIsInstance<HasValue<Pattern>>()
+            validAlternatives.ifEmpty { alternatives }
         }
-
-        return updatedPatterns
     }
 
     private fun valueHasDiscriminator(sampleData: JSONObjectValue): Boolean {

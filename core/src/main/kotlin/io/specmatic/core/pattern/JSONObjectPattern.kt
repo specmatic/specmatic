@@ -646,13 +646,14 @@ data class JSONObjectPattern(
 
         val discriminatorPattern = pattern.getValue(actualDiscriminatorPropertyName)
 
-        if(discriminatorPattern is ExactValuePattern && discriminatorPattern.discriminator)
-            return HasValue(this)
-
-        val candidateDiscriminatorValue = discriminatorPattern.parse(discriminatorValue, resolver)
+        val candidateDiscriminatorValue = try {
+            discriminatorPattern.parse(discriminatorValue, resolver)
+        } catch (e: ContractException) {
+            return e.asReturnValue<Pattern>("""Could not parse discriminator mapping value "$discriminatorValue" for property "$discriminatorPropertyName"""")
+        }
         val matchResult = discriminatorPattern.matches(candidateDiscriminatorValue, resolver)
 
-        if(matchResult is Result.Failure)
+        if (matchResult is Result.Failure)
             return HasFailure(matchResult.breadCrumb(discriminatorPropertyName))
 
         val updatedPattern = pattern.plus(actualDiscriminatorPropertyName to ExactValuePattern(candidateDiscriminatorValue, discriminator = true))
