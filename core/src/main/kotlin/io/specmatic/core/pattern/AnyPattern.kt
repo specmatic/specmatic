@@ -468,13 +468,18 @@ data class AnyPattern(
     fun hasMultipleDiscriminatorValues() = discriminator?.hasMultipleValues() == true
 
     override fun generateForEveryDiscriminatorValue(resolver: Resolver): List<DiscriminatorBasedItem<Value>> {
-        return discriminator?.values.orEmpty().map { discriminatorValue ->
+        return discriminator?.values.orEmpty().mapNotNull { discriminatorValue ->
+            val value = generateValue(resolver, discriminatorValue)
+            val actualDiscriminatorValue = (value as? JSONObjectValue)?.jsonObject?.get(discriminator?.property)
+            if (actualDiscriminatorValue != null && actualDiscriminatorValue.toStringLiteral() != discriminatorValue)
+                return@mapNotNull null
+
             DiscriminatorBasedItem(
                 discriminator = DiscriminatorMetadata(
                     discriminatorProperty = discriminator?.property.orEmpty(),
                     discriminatorValue = discriminatorValue,
                 ),
-                value = generateValue(resolver, discriminatorValue)
+                value = value
             )
         }
     }

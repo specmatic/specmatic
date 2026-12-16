@@ -975,6 +975,52 @@ internal class AnyPatternTest {
         }
 
         @Test
+        fun `should generate only discriminator values allowed by the property enum`() {
+            val pattern = AnyPattern(
+                pattern = listOf(JSONObjectPattern(
+                    mapOf("petType" to EnumPattern(listOf(StringValue("CAT")))),
+                    typeAlias = "(Cat)"
+                )),
+                discriminator = Discriminator(
+                    property = "petType",
+                    values = setOf("CAT", "Cat"),
+                    mapping = mapOf("CAT" to "#/components/schemas/Cat", "Cat" to "#/components/schemas/Cat")
+                )
+            )
+
+            val generatedItems = pattern.generateForEveryDiscriminatorValue(Resolver())
+
+            assertThat(generatedItems).hasSize(1)
+            assertThat(generatedItems.single().discriminatorValue).isEqualTo("CAT")
+            assertThat(generatedItems.single().value)
+                .isEqualTo(parsedJSONObject("""{"petType": "CAT"}"""))
+        }
+
+        @Test
+        fun `should exclude discriminator values rejected by nested composite property constraints`() {
+            val discriminator = Discriminator(
+                property = "petType",
+                values = setOf("CAT", "Cat"),
+                mapping = mapOf("CAT" to "#/components/schemas/Cat", "Cat" to "#/components/schemas/Cat")
+            )
+            val nestedPattern = AnyOfPattern(
+                pattern = listOf(JSONObjectPattern(
+                    mapOf("petType" to EnumPattern(listOf(StringValue("CAT")))),
+                    typeAlias = "(Cat)"
+                )),
+                discriminator = discriminator
+            )
+            val pattern = AnyPattern(pattern = listOf(nestedPattern), discriminator = discriminator)
+
+            val generatedItems = pattern.generateForEveryDiscriminatorValue(Resolver())
+
+            assertThat(generatedItems).hasSize(1)
+            assertThat(generatedItems.single().discriminatorValue).isEqualTo("CAT")
+            assertThat(generatedItems.single().value)
+                .isEqualTo(parsedJSONObject("""{"petType": "CAT"}"""))
+        }
+
+        @Test
         fun `should generate scalar value for scalar-based pattern`() {
             val pattern = AnyPattern(
                 pattern = listOf(StringPattern()),
