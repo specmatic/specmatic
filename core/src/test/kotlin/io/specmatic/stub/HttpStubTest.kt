@@ -53,6 +53,29 @@ private const val STUB_SHUTDOWN_TIMEOUT = 0L
 
 internal class HttpStubTest {
     @Test
+    fun `should serve a WSDL on its configured port when the contract source path is relative`() {
+        val contractPath = "./src/test/resources/wsdl/hello.wsdl"
+        val feature = parseContractFileToFeature(contractPath, specmaticConfig = SpecmaticConfig())
+        val configuredPort = testPort()
+        val fallbackPort = testPort(1)
+        val configuredUrl = "http://localhost:$configuredPort"
+        val contracts = listOf(ContractPathData(".", contractPath, baseUrl = configuredUrl))
+
+        HttpStub(
+            features = listOf(feature),
+            port = fallbackPort,
+            specToStubBaseUrlMap = contracts.specToBaseUrlMap()
+        ).use { stub ->
+            assertThat(stub.specToBaseUrlMap).containsEntry(feature.path, configuredUrl)
+            val request = feature.scenarios.first().let { scenario ->
+                scenario.httpRequestPattern.generate(Resolver(newPatterns = scenario.patterns))
+            }
+
+            assertThat(LegacyHttpClient(configuredUrl).execute(request).status).isEqualTo(200)
+        }
+    }
+
+    @Test
     fun `should route root and nested synthetic features on the same port`() {
         val rootFeature = OpenApiSpecification.fromYAML(
             """
@@ -2829,7 +2852,7 @@ paths:
         fun `should load and serve expectations from the implicit_examples_directory over the inline_example based expectation`() =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_implicit_examples/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = emptyList()
             ) { stub ->
                 val request = HttpRequest(
@@ -2851,7 +2874,7 @@ paths:
         fun `should load and serve expectations from the explicit_examples_directory over the implicit_examples_directory based expectation`() =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_explicit_examples/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = listOf("src/test/resources/stub_with_explicit_examples/common")
             ) { stub ->
                 val request = HttpRequest(
@@ -2873,7 +2896,7 @@ paths:
         fun `should load and serve expectations from the implicit_directory_within_explicit_examples_directory over the orphaned expectation from explicit_examples_directory`() =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_implicit_example_from_explicit_dir/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = listOf("src/test/resources/stub_with_implicit_example_from_explicit_dir/common")
             ) { stub ->
                 val request = HttpRequest(
@@ -2904,7 +2927,7 @@ paths:
         ) =
             stubTest(
                 specPaths = listOf("src/test/resources/stub_with_multiple_explicit_example_dirs/api.yaml"),
-                port = 9000,
+                port = testPort(),
                 dataDirPaths = directories.split(",").filter { it.isNotBlank() }.map {
                     "src/test/resources/stub_with_multiple_explicit_example_dirs/$it"
                 }
@@ -3951,7 +3974,7 @@ Then status 200
                 )
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4017,7 +4040,7 @@ Then status 200
                         every { protocol } returns SpecmaticProtocol.HTTP
                     }
                 )
-                HttpStub(features = emptyList(), port = 0).use { stub ->
+                HttpStub(features = emptyList(), port = 0, specToStubBaseUrlMap = specToStubBaseUrlMap).use { stub ->
                     val result = stub.featuresAssociatedTo(
                         "http://localhost:${7070}",
                         features,
@@ -4051,7 +4074,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4068,7 +4091,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4100,9 +4123,9 @@ Then status 200
                 }
                 val features = listOf(feature1,feature2)
 
-                HttpStub(features = features, port = multiPortTestPort()).use { stub ->
+                HttpStub(features = features, port = 0, specToStubBaseUrlMap = specToStubBaseUrlMap).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4136,7 +4159,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = "/base"
@@ -4212,7 +4235,7 @@ Then status 200
 
                 HttpStub(features = features, port = multiPortTestPort()).use { stub ->
                     val result = stub.featuresAssociatedTo(
-                        "http://localhost:${8080}",
+                        "http://localhost:8080",
                         features,
                         specToStubBaseUrlMap,
                         urlPath = ""
@@ -4622,7 +4645,7 @@ Then status 200
 
     private fun stubTest(
         configYaml: String,
-        port: Int = 9000,
+        port: Int = testPort(),
         dataDirPaths: List<String> = emptyList(),
         runTest: (ContractStub) -> Unit,
     ) {

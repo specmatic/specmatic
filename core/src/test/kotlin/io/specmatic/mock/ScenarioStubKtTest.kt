@@ -9,6 +9,9 @@ import org.junit.jupiter.api.TestInstance
 import io.specmatic.core.*
 import io.specmatic.core.Result.Success
 import io.specmatic.core.pattern.ContractException
+import io.specmatic.core.pattern.HasException
+import io.specmatic.core.pattern.HasFailure
+import io.specmatic.core.pattern.HasValue
 import io.specmatic.core.pattern.parsedValue
 import io.specmatic.core.utilities.jsonStringToValueMap
 import io.specmatic.core.value.JSONObjectValue
@@ -19,18 +22,148 @@ import io.specmatic.core.examples.preprocessor.ExamplePreProcessor
 import io.specmatic.core.examples.preprocessor.PreProcessorAttributes
 import io.specmatic.core.examples.server.ExampleMismatchMessages
 import io.specmatic.core.value.NumberValue
+import io.specmatic.core.value.EmptyString
 import io.specmatic.toViolationReportString
 import io.specmatic.shouldMatch
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.util.function.Consumer
 import java.util.stream.Stream
+import java.io.File
 import kotlin.to
 
 internal class ScenarioStubKtTest {
+    @Nested
+    inner class FileExamples {
+        @Test
+        fun `loader skips schema examples and catches file and parsing failures`(@TempDir dir: File) {
+            val schema = File(dir, "resource.Widget.example.json")
+            val skip = ScenarioStub.loadExample(schema) as HasFailure
+            assertThat(skip.failure.reportString()).contains("Skipping file ${schema.canonicalPath}, because it contains schema-based example")
+            assertThatThrownBy { ScenarioStub.loadExample(File("\u0000/resource.Widget.example.json")) }
+                .isInstanceOf(java.io.IOException::class.java)
+
+            val missing = ScenarioStub.loadExample(File(dir, "missing.json")) as HasException
+            assertThat(missing.t).isInstanceOf(java.io.FileNotFoundException::class.java)
+
+            val example = File(dir, "example.json")
+            example.writeText("not json")
+            assertThat(ScenarioStub.loadExample(example)).isInstanceOf(HasException::class.java)
+        }
+
+        @Test
+        fun `loader defers path and query projections until needed`(@TempDir dir: File) {
+            val example = File(dir, "example.json")
+            example.writeText("""{"http-request":{"method":"GET","path":"/bad%20path"},"http-response":{"status":200}}""")
+            val decodedPath = (ScenarioStub.loadExample(example) as HasValue).value
+            assertThat(decodedPath.request.path).isEqualTo("/bad path")
+
+            example.writeText("""{"http-request":{"method":"GET","path":"/items?n=NaN","query":{"n":"1"}},"http-response":{"status":200}}""")
+            val nonFinite = (ScenarioStub.loadExample(example) as HasValue).value
+            assertThatThrownBy { nonFinite.toRow() }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("NaN")
+        }
+
+        @Test
+        fun `factory returns parsed stub and preserves strict mode`(@TempDir dir: File) {
+            val file = File(dir, "example.json")
+            file.writeText("""{"http-request":{"method":"GET","path":"/items"},"http-response":{"status":200}}""")
+            val stub = (ScenarioStub.loadExample(file) as HasValue).value
+            assertThat(stub.filePath).isEqualTo(file.path)
+            assertThat(stub.strictMode).isTrue()
+            assertThat(stub.request.path).isEqualTo("/items")
+
+            file.writeText("""{"http-request":{}}""")
+            assertThat(ScenarioStub.loadExample(file)).isInstanceOf(HasException::class.java)
+            assertThat((ScenarioStub.loadExample(file, false) as HasValue).value.isInvalid()).isTrue()
+        }
+
+        @Test
+        fun `required source file reports the example name when available`() {
+            val example = ScenarioStub(
+                request = HttpRequest(method = "GET", path = "/orders"),
+                response = HttpResponse(status = 200),
+            ).withName("named\norder example")
+
+            assertThat(example.exampleIdentifier).isEqualTo("named\norder example")
+            assertThat(example.sourceFile).isNull()
+            assertThat(example.copy(filePath = "examples/orders.json").sourceFile)
+                .isEqualTo(File("examples/orders.json"))
+
+            assertThat(example.copy(filePath = " ").sourceFile).isNull()
+            assertThatThrownBy { example.requireSourceFile() }
+                .isInstanceOf(IllegalStateException::class.java)
+                .hasMessage(
+                    """
+                    Something went wrong while processing example "named
+                    order example".
+                    Its source file could not be determined. Please report this error to the Specmatic team.
+                    """.trimIndent()
+                )
+        }
+
+        @Test
+        fun `required source file falls back to the full api description`() {
+            val example = ScenarioStub(
+                request = HttpRequest(
+                    method = "POST",
+                    path = "/orders?debug=true",
+                    headers = mapOf(CONTENT_TYPE to "application/json; charset=utf-8"),
+                ),
+                response = HttpResponse(
+                    status = 201,
+                    headers = mapOf(CONTENT_TYPE to "application/json; charset=utf-8"),
+                ),
+            )
+
+            assertThat(example.copy(filePath = "examples/orders.json").exampleIdentifier).isEqualTo("orders")
+            assertThat(example.exampleIdentifier)
+                .isEqualTo("POST /orders?debug=true -> 201 (requestContentType application/json; charset=utf-8, responseContentType application/json; charset=utf-8)")
+
+            assertThatThrownBy { example.requireSourceFile() }
+                .isInstanceOf(IllegalStateException::class.java)
+                .hasMessage(
+                    """
+                    Something went wrong while processing example "POST /orders?debug=true -> 201 (requestContentType application/json; charset=utf-8, responseContentType application/json; charset=utf-8)".
+                    Its source file could not be determined. Please report this error to the Specmatic team.
+                    """.trimIndent()
+                )
+        }
+
+        @Test
+        fun `rows and bodies use the entire partial request and response`(@TempDir dir: File) {
+            val request = HttpRequest(method = "POST", path = "/partial", headers = linkedMapOf("soapaction" to "action", "same" to "header", "(REQUEST-BODY)" to "header-body"), body = StringValue("payload"), queryParams = QueryParameters(listOf("same" to "query", "other" to "42")))
+            val response = HttpResponse(status = 201, body = StringValue("partial response"))
+            val stub = ScenarioStub(
+                request = HttpRequest(method = "GET", path = "/outer", body = StringValue("outer")),
+                response = HttpResponse(status = 500, body = StringValue("outer response")),
+                partial = ScenarioStub(request = request, response = response),
+                filePath = File(dir, "partial.json").path
+            )
+
+            val row = stub.toRow(SpecmaticConfigV1V2Common(additionalExampleParamsFilePath = "src/test/resources/additionalParamsFile.json"))
+            assertThat(row.columnNames).containsExactly("SOAPAction", "same", "(REQUEST-BODY)", "other")
+            assertThat(row.values).containsExactly("action", "query", "payload", "42")
+            assertThat(row.name).isEqualTo("partial")
+            assertThat(row.fileSource).isEqualTo(File(dir, "partial.json").canonicalPath)
+            assertThat(row.requestExample).isEqualTo(request.copy(headers = request.headers + ("X-Tra" to "info")))
+            assertThat(row.responseExample).isEqualTo(response)
+            assertThat(row.isPartial).isTrue()
+            assertThat(row.scenarioStub).isSameAs(stub)
+            assertThat(stub.requestBody()).isEqualTo(StringValue("payload"))
+            assertThat(stub.responseBody()).isEqualTo(StringValue("partial response"))
+
+            val empty = stub.copy(partial = ScenarioStub(request = request.copy(body = EmptyString), response = response.copy(body = NoBodyValue)))
+            assertThat(empty.requestBody()).isNull()
+            assertThat(empty.responseBody()).isSameAs(NoBodyValue)
+        }
+    }
+
     @Test
     fun `conversion of json string to mock should load form fields`() {
         val mockString = """

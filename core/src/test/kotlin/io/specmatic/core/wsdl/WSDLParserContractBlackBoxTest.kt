@@ -355,6 +355,25 @@ class WSDLParserContractBlackBoxTest {
     }
 
     @Test
+    fun `contract test with all resiliency tests runs only positive soap tests`() {
+        val feature = parseContractFileToFeature(File("src/test/resources/wsdl/hello.wsdl")).enableGenerativeTesting()
+        val seenRequestBodies = mutableListOf<String>()
+
+        val result = HttpStub(feature, port = testPort()).use { stub ->
+            feature.executeTests(object : TestExecutor {
+                override fun execute(request: HttpRequest): HttpResponse {
+                    seenRequestBodies += request.body.toStringLiteral()
+                    return stub.client.execute(request)
+                }
+            })
+        }
+
+        assertThat(result.success()).withFailMessage(result.report()).isTrue()
+        assertThat(result.successCount).isEqualTo(1)
+        assertThat(seenRequestBodies.single()).contains("SimpleRequest")
+    }
+
+    @Test
     fun `contract test for no input wsdl sends no request body`() {
         val feature = parseContractFileToFeature(File("src/test/resources/wsdl/state_machine/no_input.wsdl"))
 

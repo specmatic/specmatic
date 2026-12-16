@@ -13,6 +13,7 @@ import io.specmatic.core.value.fold.Item
 import io.specmatic.core.value.fold.XmlAttribute
 import io.specmatic.core.wsdl.parser.message.MULTIPLE_ATTRIBUTE_VALUE
 import io.specmatic.core.wsdl.parser.message.OCCURS_ATTRIBUTE_NAME
+import org.xml.sax.SAXException
 
 const val SPECMATIC_XML_ATTRIBUTE_PREFIX = "${APPLICATION_NAME_LOWER_CASE}_"
 const val SOAP_HEADER_REQUIRED_REASON_ATTRIBUTE = "specmatic_soap_header_required_reason"
@@ -1561,7 +1562,12 @@ data class XMLPattern(
     }
 
     override fun parse(value: String, resolver: Resolver): Value {
-        return toXMLNode(parseXML(value))
+        val document = try {
+            parseXML(value)
+        } catch (e: SAXException) {
+            throw ContractException("Could not parse xml, got error: ${e.localizedMessage ?: e.message}", exceptionCause = e)
+        }
+        return toXMLNode(document)
     }
 
     override fun parseToType(valueString: String, resolver: Resolver): Pattern =

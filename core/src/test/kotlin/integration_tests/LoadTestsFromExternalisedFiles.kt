@@ -113,7 +113,7 @@ class LoadTestsFromExternalisedFiles {
                 feature = feature,
                 port = freePort(),
                 strictMode = true,
-                scenarioStubs = externalExamples.map { it.scenarioStub },
+                scenarioStubs = externalExamples,
                 listeners = listOf(completionListener)
             ).use { stub ->
                 val responses = listOf("explicit", "fallback").map { kind ->
@@ -764,14 +764,14 @@ class LoadTestsFromExternalisedFiles {
             feature.loadExternalisedExamples().validateExamplesOrException()
             val externalExamples = ExampleModule(SpecmaticConfig()).getExamplesFor(File(kind.specificationPath))
 
-            assertThat(externalExamples.map { it.file.nameWithoutExtension })
+            assertThat(externalExamples.map { File(it.filePath.orEmpty()).nameWithoutExtension })
                 .containsExactlyInAnyOrder("external", "external-secondary")
 
             HttpStub(
                 feature = feature,
                 port = freePort(),
                 strictMode = true,
-                scenarioStubs = externalExamples.map { it.scenarioStub },
+                scenarioStubs = externalExamples,
             ).use { stub ->
                 assertThat(stub.stubCount).isEqualTo(kind.expectedExamples.size)
 
