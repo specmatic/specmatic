@@ -21,6 +21,44 @@ import org.junit.jupiter.params.provider.MethodSource
 import java.util.stream.Stream
 
 internal class AnyPatternTest {
+    @Test
+    fun `should fill recursive examples when multiple discriminator values map to the same schema`() {
+        val cat = JSONObjectPattern(
+            mapOf("petType" to StringPattern(), "name" to StringPattern(), "child?" to DeferredPattern("(Cat)")),
+            typeAlias = "(Cat)"
+        )
+        val pattern = AnyPattern(
+            pattern = listOf(cat),
+            discriminator = Discriminator(
+                property = "petType",
+                values = setOf("CAT", "TIGER"),
+                mapping = mapOf("CAT" to "#/components/schemas/Cat", "TIGER" to "#/components/schemas/Cat")
+            )
+        )
+        val example = parsedJSONObject(
+            """
+            {
+              "petType": "CAT",
+              "name": "Misty",
+              "child": {
+                "petType": "CAT",
+                "name": "Kitten",
+                "child": {
+                  "petType": "TIGER",
+                  "name": "Stripes"
+                }
+              }
+            }
+            """.trimIndent()
+        )
+        val resolver = Resolver(newPatterns = mapOf("(Cat)" to cat))
+
+        val result = pattern.fillInTheBlanks(example, resolver)
+
+        assertThat(result).isInstanceOf(HasValue::class.java)
+        assertThat(result.value).isEqualTo(example)
+    }
+
     companion object {
         internal enum class OneOfVariantSelection {
             DISCRIMINATOR_ENUM,

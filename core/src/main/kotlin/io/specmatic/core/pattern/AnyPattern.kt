@@ -223,7 +223,8 @@ data class AnyPattern(
     private fun resolverForEvaluation(resolver: Resolver, updatedPatterns: List<Pattern>): Resolver {
         val newPatterns = updatedPatterns
             .filter { it.typeAlias != null && it !is DeferredPattern }
-            .associateBy { it.typeAlias.orEmpty() }
+            .groupBy { it.typeAlias.orEmpty() }
+            .mapValues { (_, alternatives) -> alternatives.singleOrNull() ?: AnyPattern(alternatives, discriminator = null) }
 
         return resolver.copy(newPatterns = resolver.newPatterns.plus(newPatterns))
             .updateLookupPath(this.typeAlias)
