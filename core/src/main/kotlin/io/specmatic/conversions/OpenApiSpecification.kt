@@ -17,6 +17,7 @@ import io.ktor.http.*
 import io.ktor.util.reflect.*
 import io.specmatic.conversions.SchemaUtils.mergeResolvedIfJsonSchema
 import io.specmatic.conversions.lenient.CollectorContext
+import io.specmatic.conversions.lenient.returnLenientlyElseFail
 import io.specmatic.core.*
 import io.specmatic.core.Result.Failure
 import io.specmatic.core.log.LogStrategy
@@ -4296,16 +4297,6 @@ class OpenApiSpecification(
             .orUse { createDefault(value) }
             .build(isWarning)
     }
-}
-
-private fun <T> Result.returnLenientlyElseFail(logger: LogStrategy = io.specmatic.core.log.logger, lenient: Boolean = false, value: T): T {
-    if ((this is Failure && this.isPartial) || lenient) {
-        logger.log(this.reportString())
-        return value
-    }
-
-    this.throwOnFailure()
-    return value
 }
 
 private fun Pattern.isUnconstrainedStringPattern(): Boolean {
