@@ -82,7 +82,7 @@ internal class OneOfDiscriminatorRecovery(
 
         context.record(
             ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
-            message = "Discriminator '$property' maps '$alias' to '$target', but '$target' already uses '$boundValue' as its discriminator value",
+            message = "Discriminator '$property' maps '$alias' to '$target' schema, but '$target' schema already uses '$boundValue' as its discriminator value",
         )
     }
 }

@@ -105,7 +105,7 @@ class LenientParserTest {
                 assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                 assert("components.schemas.Pet.discriminator.mapping.DOG") {
                     toContainViolation(OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING)
-                    toContainText("Discriminator 'petType' maps 'DOG' to 'Dog', but 'Dog' already uses 'Dog' as its discriminator value")
+                    toContainText("Discriminator 'petType' maps 'DOG' to 'Dog' schema, but 'Dog' schema already uses 'Dog' as its discriminator value")
                 }
             }.build())
         }

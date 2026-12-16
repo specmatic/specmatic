@@ -235,7 +235,7 @@ class OneOfDiscriminatorRecoveryTest {
             val alias = expectation.second
             assertThat(issue.severity).isEqualTo(IssueSeverity.ERROR)
             assertThat(issue.ruleViolations.map { it.id }).containsExactly(OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING.id)
-            assertThat(issue.details).contains("Discriminator 'petType' maps '$alias' to '$target', but '$target' already uses 'Dog' as its discriminator value")
+            assertThat(issue.details).contains("Discriminator 'petType' maps '$alias' to '$target' schema, but '$target' schema already uses 'Dog' as its discriminator value")
         }
     }
 }
