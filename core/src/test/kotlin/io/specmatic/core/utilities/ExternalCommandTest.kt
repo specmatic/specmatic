@@ -48,7 +48,7 @@ internal class ExternalCommandTest {
     @DisabledOnOs(OS.WINDOWS)
     fun `should inherit parent process env`() {
         val commandOutput =
-            ExternalCommand("env", ".", mapOf("myVar1" to "myVal")).executeAsSeparateProcess()
+            ExternalCommand("/usr/bin/env", ".", mapOf("myVar1" to "myVal")).executeAsSeparateProcess()
         assertThat(commandOutput).contains("myVar1=myVal")
 
         val parentProcessEnv = System.getenv()

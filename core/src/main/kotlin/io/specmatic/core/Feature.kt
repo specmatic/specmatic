@@ -972,13 +972,13 @@ data class Feature(
     }
 
     fun createContractTestFromExampleFile(filePath: String): ReturnValue<ContractTest> {
-        val example = ExampleFromFile(File(filePath))
-        val isBadRequest = (example.responseStatus ?: 0) in invalidRequestStatuses
+        val example = ScenarioStub.readFromFile(File(filePath))
+        val isBadRequest = example.responseElsePartialResponse().status in invalidRequestStatuses
 
         val originalScenario = scenarios.firstOrNull { scenario ->
             val matchResult = scenario.matches(
-                httpRequest = example.request,
-                httpResponse = example.response,
+                httpRequest = example.requestElsePartialRequest(),
+                httpResponse = example.responseElsePartialResponse(),
                 mismatchMessages = DefaultMismatchMessages,
                 flagsBased = flagsBased,
                 isPartial = example.isPartial()
@@ -1155,6 +1155,9 @@ data class Feature(
     fun negativeTestScenariosWithDecision(scenarios: Sequence<Decision<Scenario, Scenario>>, originalScenarios: List<Scenario>): Sequence<Decision<ReturnValue<Scenario>, Scenario>> {
         return scenarios.mapNotNull { scenarioDecision ->
             val scenario = if (scenarioDecision is Decision.Execute) scenarioDecision.value else scenarioDecision.context
+            // A negative test passes only when the response matches a 4xx or default response declared in the contract.
+            // WSDL cannot declare one (SOAP reports errors as faults), so negative SOAP tests could never pass.
+            if (scenario.protocol == SpecmaticProtocol.SOAP) return@mapNotNull null
             val badRequestOrDefault = getBadRequestsOrDefault(scenario)
             if (badRequestOrDefaultWasFilteredOut(badRequestOrDefault, scenario, originalScenarios)) {
                 return@mapNotNull null
@@ -2419,21 +2422,16 @@ data class Feature(
         return examplesInSubdirectories + files.asSequence()
             .filterNot { it.isDirectory }
             .mapNotNull { exampleFile ->
-                runCatching { ExampleFromFile(exampleFile) }.getOrElse { e ->
+                runCatching {
+                    val scenarioStub = ScenarioStub.readFromFile(exampleFile)
+                    OpenApiSpecification.OperationIdentifier(scenarioStub) to scenarioStub.toRow(specmaticConfig)
+                }.getOrElse { e ->
                     logger.log("Could not load test file ${exampleFile.canonicalPath}")
                     logger.log(e)
                     logger.boundary()
                     if (strictMode) throw ContractException(exceptionCauseMessage(e))
                     null
                 }
-            }.map { example ->
-                OpenApiSpecification.OperationIdentifier(
-                    requestMethod = example.requestMethod.orEmpty(),
-                    requestPath = example.requestPath.orEmpty(),
-                    responseStatus = example.responseStatus ?: 0,
-                    requestContentType = example.requestContentType,
-                    responseContentType = example.responseContentType
-                ) to example.toRow(specmaticConfig)
             }.groupBy { (operationIdentifier, _) -> operationIdentifier }
             .mapValues { (_, value) -> value.map { it.second } }
     }

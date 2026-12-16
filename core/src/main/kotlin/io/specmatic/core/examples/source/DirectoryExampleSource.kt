@@ -1,12 +1,12 @@
 package io.specmatic.core.examples.source
 
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.log.logger
 import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.pattern.Row
 import io.specmatic.core.utilities.exceptionCauseMessage
+import io.specmatic.mock.ScenarioStub
 import java.io.File
 
 class DirectoryExampleSource(val exampleDirs: List<String>, val strictMode: Boolean, val specmaticConfig: SpecmaticConfig) : ExampleSource {
@@ -36,14 +36,17 @@ class DirectoryExampleSource(val exampleDirs: List<String>, val strictMode: Bool
         return files.asSequence()
             .filterNot { it.isDirectory }
             .mapNotNull { exampleFile ->
-                runCatching { ExampleFromFile(exampleFile) }.getOrElse { e ->
+                runCatching {
+                    val scenarioStub = ScenarioStub.readFromFile(exampleFile)
+                    OpenApiSpecification.OperationIdentifier(scenarioStub) to scenarioStub.toRow(specmaticConfig)
+                }.getOrElse { e ->
                     logger.log("Could not load test file ${exampleFile.canonicalPath}")
                     logger.log(e)
                     logger.boundary()
                     if (strictMode) throw ContractException(exceptionCauseMessage(e))
                     null
                 }
-            }.map { example -> OpenApiSpecification.OperationIdentifier(example) to example.toRow(specmaticConfig) }
+            }
             .groupBy { (operationIdentifier, _) -> operationIdentifier }
             .mapValues { (_, value) -> value.map { it.second } }
     }

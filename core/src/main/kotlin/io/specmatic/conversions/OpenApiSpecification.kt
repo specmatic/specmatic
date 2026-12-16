@@ -57,6 +57,7 @@ import io.swagger.v3.parser.reference.*
 import io.swagger.v3.parser.util.ClasspathHelper
 import org.apache.http.HttpHeaders.AUTHORIZATION
 import java.io.File
+import java.net.URI
 
 private const val BEARER_SECURITY_SCHEME = "bearer"
 private const val BASIC_SECURITY_SCHEME = "basic"
@@ -1487,12 +1488,29 @@ class OpenApiSpecification(
     }
 
     data class OperationIdentifier(val requestMethod: String, val requestPath: String, val responseStatus: Int, val requestContentType: String?, val responseContentType: String?) {
-        constructor(example: ExampleFromFile) : this (
-            requestMethod = example.requestMethod.orEmpty(),
-            requestPath = example.requestPath.orEmpty(),
-            responseStatus = example.responseStatus ?: 0,
-            requestContentType = example.requestContentType,
-            responseContentType = example.responseContentType
+        constructor(scenarioStub: ScenarioStub) : this (
+            requestMethod = scenarioStub
+                .requestElsePartialRequest()
+                .method
+                .orEmpty(),
+            requestPath = scenarioStub
+                .requestElsePartialRequest()
+                .path
+                ?.let { path -> runCatching { URI(path).path.orEmpty() }.getOrDefault(path) }
+                .orEmpty(),
+            responseStatus = scenarioStub
+                .responseElsePartialResponse()
+                .status,
+            requestContentType = scenarioStub
+                .requestElsePartialRequest()
+                .contentType()
+                ?.split(";")
+                ?.firstOrNull(),
+            responseContentType = scenarioStub
+                .responseElsePartialResponse()
+                .contentType()
+                ?.split(";")
+                ?.firstOrNull()
         )
     }
 

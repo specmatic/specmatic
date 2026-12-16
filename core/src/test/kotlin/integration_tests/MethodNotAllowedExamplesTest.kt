@@ -2,7 +2,6 @@ package integration_tests
 
 import io.specmatic.testPort
 import io.specmatic.conversions.OpenApiSpecification
-import io.specmatic.conversions.ExampleFromFile
 import io.specmatic.conversions.OpenApiLintViolations
 import io.specmatic.conversions.lenient.CollectorContext
 import io.specmatic.conversions.missingRequestExampleErrorMessageForTest
@@ -408,7 +407,7 @@ class MethodNotAllowedExamplesTest {
 
         val lenientStub = ScenarioStub.readFromFile(exampleFile, strictMode = false)
         assertThat(lenientStub.request.method).isBlank()
-        assertThat(OpenApiSpecification.OperationIdentifier(ExampleFromFile(exampleFile, strictMode = false)).requestMethod).isBlank()
+        assertThat(OpenApiSpecification.OperationIdentifier(lenientStub).requestMethod).isBlank()
         val (feature, unusedExamples) = loadFeatureWithExamples(specFile, exampleFile)
 
         assertThat(unusedExamples).isEmpty()
