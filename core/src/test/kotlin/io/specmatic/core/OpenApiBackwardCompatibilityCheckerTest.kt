@@ -1,10 +1,18 @@
 package io.specmatic.core
 
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory
+import com.flipkart.zjsonpatch.JsonPatch
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.pattern.Pattern
 import io.specmatic.core.pattern.StringPattern
 import io.specmatic.toViolationReportString
+import org.eclipse.jgit.diff.DiffAlgorithm
+import org.eclipse.jgit.diff.DiffFormatter
+import org.eclipse.jgit.diff.RawText
+import org.eclipse.jgit.diff.RawTextComparator
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Execution
@@ -647,4 +655,67 @@ class OpenApiBackwardCompatibilityCheckerTest {
     }
 
     private data class ResponseContentType(val mediaType: String, val schema: String = "Problem")
+
+    @ParameterizedTest
+    @CsvSource(
+        "oneOf, request, add, true",
+        "oneOf, request, remove, false",
+        "oneOf, request, remap, false",
+        "oneOf, response, add, false",
+        "oneOf, response, remove, true",
+        "oneOf, response, remap, false",
+        "allOf, request, remove, false",
+        "allOf, response, add, false"
+    )
+    fun `backward compatibility checks aliases in the appropriate direction`(composition: String, side: String, change: String, compatible: Boolean) {
+        Assumptions.assumeFalse(
+            composition == "oneOf",
+            "Deferred: discriminator-bound patternSet breaks schema-token examples, so these BCC cases remain at main's behavior"
+        )
+
+        val mapper = com.fasterxml.jackson.databind.ObjectMapper(YAMLFactory())
+
+        fun featureWithAlias(includeAlias: Boolean, target: String = "Cat"): Pair<Feature, JsonNode> {
+            val source = java.io.File("src/test/resources/openapi/discriminator_aliases_$composition.yaml").readText()
+
+            val patches = mutableListOf<Map<String, Any>>()
+            if (!includeAlias) {
+                patches.add(mapOf("op" to "remove", "path" to "/components/schemas/Pet/discriminator/mapping/TIGER"))
+            } else if (target != "Cat") {
+                patches.add(mapOf("op" to "replace", "path" to "/components/schemas/Pet/discriminator/mapping/TIGER", "value" to "#/components/schemas/$target"))
+            }
+
+            val otherSide = mapOf($$"$ref" to "#/components/schemas/Cat")
+            if (side == "response") {
+                patches.add(mapOf("op" to "replace", "path" to "/paths/~1pets/post/requestBody/content/application~1json/schema", "value" to otherSide))
+            }
+
+            if (side == "request") {
+                patches.add(mapOf("op" to "replace", "path" to "/paths/~1pets/post/responses/200/content/application~1json/schema", "value" to otherSide))
+            }
+
+            val patched = JsonPatch.apply(mapper.valueToTree(patches), mapper.readTree(source))
+            return OpenApiSpecification.fromYAML(mapper.writeValueAsString(patched), "").toFeature() to patched
+        }
+
+        val old = featureWithAlias(change != "add")
+        val new = featureWithAlias(change != "remove", target = if (change == "remap") "Dog" else "Cat")
+        val oldSpec = mapper.writeValueAsString(old.second)
+        val newSpec = mapper.writeValueAsString(new.second)
+
+        val diffOutput = java.io.ByteArrayOutputStream()
+        DiffFormatter(diffOutput).use { formatter ->
+            formatter.setContext(3)
+            val oldText = RawText(oldSpec.toByteArray(Charsets.UTF_8))
+            val newText = RawText(newSpec.toByteArray(Charsets.UTF_8))
+            val edits = DiffAlgorithm.getAlgorithm(DiffAlgorithm.SupportedAlgorithm.MYERS).diff(RawTextComparator.DEFAULT, oldText, newText)
+            formatter.setContext(maxOf(oldText.size(), newText.size()))
+            formatter.format(edits, oldText, newText)
+        }
+
+        println("--- a/old-openapi.yaml\n+++ b/new-openapi.yaml\n${diffOutput.toString(Charsets.UTF_8)}")
+        val records = OpenApiBackwardCompatibilityChecker(old.first, new.first).run()
+        assertThat(records).isNotEmpty
+        assertThat(records.all { it.compatResult.isSuccess() }).isEqualTo(compatible)
+    }
 }

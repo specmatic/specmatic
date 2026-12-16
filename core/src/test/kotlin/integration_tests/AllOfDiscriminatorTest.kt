@@ -22,6 +22,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.util.function.Consumer
+import io.specmatic.core.DefaultMismatchMessages
+import io.specmatic.core.pattern.AnyPattern
+import io.specmatic.core.pattern.resolvedHop
 
 class AllOfDiscriminatorTest {
     @Test
@@ -1082,5 +1085,88 @@ class AllOfDiscriminatorTest {
         assertThat(vehicleTypes).containsAll(listOf("car", "bike"))
         assertThat(results.testCount).isEqualTo(2)
         assertThat(results.success()).withFailMessage(results.report()).isTrue()
+    }
+
+    @Test
+    fun `allOf uses the mapped value when the parent declares the discriminator property`() {
+        val feature = OpenApiSpecification.fromYAML(
+            yamlContent = $$"""
+            openapi: 3.0.3
+            info: {title: Pets, version: "1"}
+            paths:
+              /pets:
+                get:
+                  responses:
+                    '200':
+                      description: Pet
+                      content:
+                        application/json:
+                          schema: {$ref: '#/components/schemas/Pet'}
+            components:
+              schemas:
+                Pet:
+                  type: object
+                  properties:
+                    type: {type: string}
+                  discriminator:
+                    propertyName: type
+                    mapping:
+                      CAT: '#/components/schemas/Cat'
+                  allOf:
+                    - type: object
+                      properties:
+                        name: {type: string}
+                Cat:
+                  type: object
+                  properties:
+                    lives: {type: integer}
+            """.trimIndent(), openApiFilePath = ""
+        ).toFeature()
+
+        val cat = parsedJSONObject("""{"type":"CAT","name":"Kit","lives":9}""")
+        val pet = parsedJSONObject("""{"type":"Pet","name":"Kit","lives":9}""")
+        assertThat(feature.matchResultSchemaFlagBased("Pet", "CAT", cat, DefaultMismatchMessages).isSuccess()).isTrue()
+        assertThat(feature.matchResultSchemaFlagBased("Pet", "CAT", pet, DefaultMismatchMessages).isSuccess()).isFalse()
+    }
+
+    @Test
+    fun `allOf keeps target names aligned when aliases are interleaved`() {
+        val feature = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_interleaved.yaml").toFeature()
+
+        val scenario = feature.scenarios.single()
+        val body = resolvedHop(scenario.httpRequestPattern.body, scenario.resolver) as AnyPattern
+        assertThat(body.pattern.map { it.typeAlias }).containsExactlyInAnyOrder("(Cat)", "(Dog)", "(Bird)", "(Cat)")
+
+        val examples = mapOf(
+            "CAT" to parsedJSONObject("""{"type":"CAT","lives":9}"""),
+            "TIGER" to parsedJSONObject("""{"type":"TIGER","lives":9}"""),
+            "Dog" to parsedJSONObject("""{"type":"Dog","bark":true}"""),
+            "BIRD" to parsedJSONObject("""{"type":"BIRD","wings":2}"""),
+        )
+
+        examples.forEach { (tag, payload) ->
+            assertThat(feature.matchResultSchemaFlagBased(
+                value = payload,
+                patternName = tag,
+                discriminatorPatternName = "Pet",
+                mismatchMessages = DefaultMismatchMessages,
+            ).isSuccess()).isTrue()
+        }
+    }
+
+    @Test
+    fun `allOf aliases select the same composed shape and respect its field constraints`() {
+        val feature = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_allOf.yaml").toFeature()
+        for (alias in listOf("CAT", "TIGER")) {
+            assertThat(feature.generateSchemaFlagBased("Pet", alias)
+                .let { (it as JSONObjectValue).getString("type") }).isEqualTo(alias)
+
+            assertThat(feature.matchResultSchemaFlagBased(
+                patternName = alias,
+                discriminatorPatternName = "Pet",
+                mismatchMessages = DefaultMismatchMessages,
+                value = parsedJSONObject("""{"type":"$alias","lives":9}"""),
+            ).isSuccess()).isTrue()
+        }
     }
 }

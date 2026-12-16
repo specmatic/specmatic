@@ -877,4 +877,22 @@ class ExampleValidationModuleTest {
     private fun parameterizedMediaTypeSpec(relativePath: String): File {
         return File("src/test/resources/openapi/parameterized_media_type_examples/$relativePath")
     }
+
+    @Test
+    fun `operation example validation checks the alias and target payload`() {
+        fun response(body: JSONObjectValue) = HttpResponse(200, headers = mapOf("Content-Type" to "application/json"), body = body)
+        fun request(body: JSONObjectValue) = HttpRequest("POST", "/pets", headers = mapOf("Content-Type" to "application/json"), body = body)
+
+        val feature = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_oneOf.yaml").toFeature()
+        val example = ScenarioStub(
+            request = request(parsedJSONObject("""{"type":"TIGER","lives":9}""")),
+            response = response(parsedJSONObject("""{"type":"CAT","lives":9}"""))
+        )
+
+        val module = ExampleValidationModule(specmaticConfig = SpecmaticConfig())
+        assertThat(module.validateExample(feature, example).isSuccess()).isTrue()
+        listOf(parsedJSONObject("""{"type":"unknown","lives":9}"""), parsedJSONObject("""{"type":"TIGER","bark":true}""")).forEach { invalid ->
+            assertThat(module.validateExample(feature = feature, scenarioStub = example.copy(request = request(invalid))).isSuccess()).isFalse()
+        }
+    }
 }

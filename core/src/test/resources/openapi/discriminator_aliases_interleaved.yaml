@@ -1,0 +1,48 @@
+openapi: 3.0.3
+info: {title: Pets, version: '1'}
+paths:
+  /pets:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Pet'}
+      responses:
+        '200':
+          description: Pet
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Pet'}
+components:
+  schemas:
+    Pet:
+      allOf:
+        - type: object
+          properties:
+            type: {type: string}
+      discriminator:
+        propertyName: type
+        mapping:
+          CAT: '#/components/schemas/Cat'
+          Dog: '#/components/schemas/Dog'
+          BIRD: '#/components/schemas/Bird'
+          TIGER: '#/components/schemas/Cat'
+    Cat:
+      type: object
+      required: [type, lives]
+      properties:
+        type: {type: string}
+        lives: {type: integer}
+    Dog:
+      type: object
+      required: [type, bark]
+      properties:
+        type: {type: string}
+        bark: {type: boolean}
+    Bird:
+      type: object
+      required: [type, wings]
+      properties:
+        type: {type: string}
+        wings: {type: integer}

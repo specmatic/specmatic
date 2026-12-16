@@ -42,29 +42,32 @@ class Discriminator(
         }
     }
 
+    private val valuesBySchema = mapping.entries.groupBy(
+        keySelector = { it.value.substringAfterLast('/') },
+        valueTransform = { it.key },
+    )
+
     fun updatePatternsWithDiscriminator(
         patterns: List<Pattern>,
-        resolver: Resolver
-    ): List<ReturnValue<Pattern>> {
-        val schemaNameToDiscriminatorValueMapping =
-            mapping.mapValues { it.value.split("/").last() }.map { it.value to it.key }.toMap()
-
-        val updatedPatterns: List<ReturnValue<Pattern>> = patterns.map { pattern ->
-            val resolved = resolvedHop(pattern, resolver)
-
-            if (resolved !is JSONObjectPattern)
-                return@map HasValue(resolved)
-
-            val typeAlias = resolved.typeAlias ?: return@map HasValue(resolved)
-
-            val schemaName = withoutPatternDelimiters(typeAlias)
-
-            val discriminatorValue = schemaNameToDiscriminatorValueMapping[schemaName] ?: return@map HasValue(resolved)
-
-            resolved.updateWithDiscriminatorValue(property, discriminatorValue, resolver)
+        resolver: Resolver,
+    ): List<ReturnValue<Pattern>> = patterns.flatMap { pattern ->
+        val resolved = resolvedHop(pattern, resolver)
+        if (resolved !is JSONObjectPattern) {
+            return@flatMap listOf(HasValue(resolved))
         }
 
-        return updatedPatterns
+        val discriminatorField = resolved.patternForKey(property)
+        if (discriminatorField is ExactValuePattern && discriminatorField.discriminator) {
+            return@flatMap listOf(HasValue(resolved))
+        }
+
+        val schema = resolved.typeAlias?.let(::withoutPatternDelimiters)
+        val discriminatorValues = valuesBySchema[schema]
+            ?: return@flatMap listOf(HasValue(resolved))
+
+        discriminatorValues.map { value ->
+            resolved.updateWithDiscriminatorValue(property, value, resolver)
+        }
     }
 
     private fun valueHasDiscriminator(sampleData: JSONObjectValue): Boolean {

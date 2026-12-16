@@ -61,6 +61,7 @@ import java.security.KeyStore
 import java.util.*
 import java.util.function.Consumer
 import java.util.stream.Stream
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class HttpStubKtTest {
 
@@ -2451,5 +2452,52 @@ paths:
             assertThat(text).isNotBlank()
             assertThat(text).doesNotContain("STRICT MODE ON")
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `mock expectation and spec fallback distinguish a sibling alias from invalid requests`(strict: Boolean) {
+        fun response(body: JSONObjectValue) = HttpResponse(200, headers = mapOf("Content-Type" to "application/json"), body = body)
+        fun request(body: JSONObjectValue) = HttpRequest("POST", "/pets", headers = mapOf("Content-Type" to "application/json"), body = body)
+
+        val feature = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_oneOf.yaml").toFeature()
+        val expectation = ScenarioStub(
+            request = request(parsedJSONObject("""{"type":"TIGER","lives":9}""")),
+            response = response(parsedJSONObject("""{"type":"CAT","lives":99}"""))
+        )
+
+        val features = listOf(feature)
+        val static = contractInfoToHttpExpectations(listOf(feature to listOf(expectation)))
+        val expectations = HttpExpectations(static.toMutableList())
+
+        val example = getHttpResponse(
+            strictMode = strict,
+            features = features,
+            httpExpectations = expectations,
+            httpRequest = request(parsedJSONObject("""{"type":"TIGER","lives":9}""")),
+        )
+
+        assertThat(example.response.mock).isNotNull()
+        assertThat(example.response.response.status).isEqualTo(200)
+        assertThat(example.response.response.body).isEqualTo(expectation.response.body)
+
+        val fallback = getHttpResponse(
+            strictMode = strict,
+            features = features,
+            httpExpectations = expectations,
+            httpRequest = request(parsedJSONObject("""{"type":"CAT","lives":9}""")),
+        )
+
+        assertThat(fallback.response.mock).isNull()
+        assertThat(fallback.response.response.status).isEqualTo(if (strict) 400 else 200)
+
+        val invalid = getHttpResponse(
+            strictMode = strict,
+            features = features,
+            httpExpectations = expectations,
+            httpRequest = request(parsedJSONObject("""{"type":"unknown","lives":9}""")),
+        )
+
+        assertThat(invalid.response.response.status).isEqualTo(400)
     }
 }

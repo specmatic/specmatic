@@ -45,6 +45,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.net.ServerSocket
 import java.util.*
@@ -53,6 +54,67 @@ import java.util.stream.Stream
 import kotlin.to
 
 class FeatureTest {
+    @Nested
+    inner class SchemaRepair {
+        @Test
+        fun `repairs the named discriminator branch`() {
+            val feature = featureWithDiscriminator()
+            val fixed = feature.fixSchemaFlagBased("Pet", "TIGER", parsedJSONObject("""{"type":"TIGER"}""")) as JSONObjectValue
+
+            assertThat(fixed.jsonObject["type"]).isEqualTo(StringValue("TIGER"))
+            assertThat(fixed.jsonObject["lives"]).isInstanceOf(NumberValue::class.java)
+            assertThat(fixed.jsonObject).doesNotContainKey("bark")
+        }
+
+        @Test
+        fun `rejects an unknown discriminator value`() {
+            val feature = featureWithDiscriminator()
+            assertThatThrownBy {
+                feature.fixSchemaFlagBased("Pet", "UNKNOWN", parsedJSONObject("""{"type":"UNKNOWN"}"""))
+            }.isInstanceOf(ContractException::class.java)
+        }
+
+        private fun featureWithDiscriminator(): Feature = OpenApiSpecification.fromYAML(
+        $$"""
+        openapi: 3.0.3
+        info: {title: Pets, version: "1"}
+        paths:
+          /pets:
+            post:
+              requestBody:
+                content:
+                  application/json:
+                    schema: {$ref: '#/components/schemas/Pet'}
+              responses:
+                '200': {description: OK}
+        components:
+          schemas:
+            Pet:
+              oneOf:
+                - {$ref: '#/components/schemas/Cat'}
+                - {$ref: '#/components/schemas/Dog'}
+              discriminator:
+                propertyName: type
+                mapping:
+                  CAT: '#/components/schemas/Cat'
+                  TIGER: '#/components/schemas/Cat'
+                  DOG: '#/components/schemas/Dog'
+            Cat:
+              type: object
+              required: [type, lives]
+              properties:
+                type: {type: string}
+                lives: {type: integer}
+            Dog:
+              type: object
+              required: [type, bark]
+              properties:
+                type: {type: string}
+                bark: {type: boolean}
+        """.trimIndent(), "./openapi.yaml"
+        ).toFeature()
+    }
+
     @Test
     fun `fact is not a recognised Gherkin keyword`() {
         val contract = """
@@ -4915,4 +4977,20 @@ paths:
             """.trimIndent())
         }
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["oneOf", "allOf"])
+    fun `enumerated examples keep both the wire value and its generation metadata`(composition: String) {
+        val feature = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_$composition.yaml").toFeature()
+        val pairs = feature.generateDiscriminatorBasedRequestResponseList(HasValue(feature.scenarios.single()))
+        assertThat(pairs.map { it.requestDiscriminator.discriminatorValue }).containsExactly("CAT", "TIGER", "Dog")
+        pairs.forEach { pair ->
+            val tag = pair.request.body.let { (it as JSONObjectValue).getString("type") }
+            assertThat(pair.requestDiscriminator.discriminatorProperty).isEqualTo("type")
+            assertThat(pair.requestDiscriminator.discriminatorValue).isEqualTo(tag)
+            assertThat(pair.responseDiscriminator).isEqualTo(pair.requestDiscriminator)
+            assertThat(pair.response.body.let { (it as JSONObjectValue).getString("type") }).isEqualTo(tag)
+        }
+    }
+
 }

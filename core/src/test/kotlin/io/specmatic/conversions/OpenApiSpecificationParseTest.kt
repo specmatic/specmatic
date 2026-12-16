@@ -57,6 +57,11 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.math.BigDecimal
 import java.util.stream.Stream
+import io.specmatic.Utils
+import io.specmatic.core.DefaultMismatchMessages
+import io.specmatic.core.SpecmaticConfig
+import io.specmatic.core.examples.module.ExampleValidationModule
+import io.specmatic.core.examples.server.SchemaExample
 
 class OpenApiSpecificationParseTest {
     @Test
@@ -3934,4 +3939,69 @@ $parameters
             return OpenApiVersion.entries.flatMap(::casesFor).stream()
         }
     }
+
+    @Test
+    fun `each explicit alias identifies the same target while implicit names identify other targets`() {
+        val feature = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_oneOf.yaml").toFeature()
+        assertThat(feature.getAllDiscriminatorValuesIfExists("Pet")).containsExactly("CAT", "TIGER", "Dog")
+
+        for (alias in listOf("CAT", "TIGER")) {
+            val payload = parsedJSONObject("""{"type":"$alias","lives":9}""")
+            val example = SchemaExample(payload, File("resource.Pet.$alias.example.json"))
+
+            assertThat(feature.generateSchemaFlagBased("Pet", alias)
+                .let { (it as JSONObjectValue).getString("type") }).isEqualTo(alias)
+
+            assertThat(ExampleValidationModule(specmaticConfig = SpecmaticConfig()).validateSchemaExample(feature, example))
+                .isInstanceOf(Result.Success::class.java)
+        }
+    }
+
+    @Test
+    fun `aliases satisfying the target constraint validate`() {
+        val feature = OpenApiSpecification.fromYAML(
+            openApiFilePath = "",
+            yamlContent = Utils.readTextResource("openapi/discriminator_aliases_oneOf.yaml"),
+            overlayContent = Utils.readTextResource("openapi/discriminator_aliases_constraints_overlay.yaml"),
+        ).toFeature()
+
+        for (alias in listOf("CAT", "TIGER")) {
+            assertThat(feature.matchResultSchemaFlagBased(
+                patternName = alias,
+                discriminatorPatternName = "Pet",
+                mismatchMessages = DefaultMismatchMessages,
+                value = parsedJSONObject("""{"type":"$alias","lives":9}"""),
+            ).isSuccess()).isTrue()
+        }
+    }
+
+    @Test
+    fun `an explicit key wins a collision with an implicit schema name`() {
+        val feature = OpenApiSpecification.fromYAML(
+            yamlContent = Utils.readTextResource("openapi/discriminator_aliases_oneOf.yaml"), openApiFilePath = "",
+            overlayContent = """
+            actions:
+              - target: $.components.schemas.Pet.discriminator.mapping
+                update:
+                  Dog: '#/components/schemas/Cat'
+              - target: $.components.schemas.Pet.discriminator.mapping.TIGER
+                remove: true
+            """.trimIndent(),
+        ).toFeature()
+
+        assertThat(feature.matchResultSchemaFlagBased(
+            patternName = "Dog",
+            discriminatorPatternName = "Pet",
+            mismatchMessages = DefaultMismatchMessages,
+            value = parsedJSONObject("""{"type":"Dog","lives":9}"""),
+        ).isSuccess()).isTrue()
+
+        assertThat(feature.matchResultSchemaFlagBased(
+            patternName = "Dog",
+            discriminatorPatternName = "Pet",
+            mismatchMessages = DefaultMismatchMessages,
+            value = parsedJSONObject("""{"type":"Dog","bark":true}"""),
+        ).isSuccess()).isFalse()
+    }
+
 }

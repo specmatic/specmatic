@@ -29,6 +29,28 @@ import java.util.function.Consumer
 import java.util.stream.Stream
 
 internal class JSONObjectPatternTest {
+    @Nested
+    inner class DiscriminatorBinding {
+        @ParameterizedTest
+        @CsvSource("CAT, true", "TIGER, false")
+        fun `binding respects the target constraint`(value: String, valid: Boolean) {
+            val pattern = JSONObjectPattern(mapOf("type" to ExactValuePattern(StringValue("CAT"))))
+            val result = pattern.updateWithDiscriminatorValue("type", value, Resolver())
+            if (valid) {
+                val bound = (result as HasValue).value as JSONObjectPattern
+                assertThat(bound.patternForKey("type")).isEqualTo(ExactValuePattern(StringValue(value), discriminator = true))
+            } else {
+                assertThat(result).isInstanceOf(HasFailure::class.java)
+            }
+        }
+
+        @Test
+        fun `an unparseable discriminator returns a failure`() {
+            val pattern = JSONObjectPattern(mapOf("type" to NumberPattern()))
+            val result = pattern.updateWithDiscriminatorValue("type", "TIGER", Resolver())
+            assertThat(result).isInstanceOf(HasFailure::class.java)
+        }
+    }
 
     @ParameterizedTest
     @CsvSource(

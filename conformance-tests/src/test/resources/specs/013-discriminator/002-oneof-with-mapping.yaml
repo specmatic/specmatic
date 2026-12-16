@@ -37,6 +37,7 @@ components:
         propertyName: method
         mapping:
           credit_card: '#/components/schemas/CreditCardPayment'
+          card: '#/components/schemas/CreditCardPayment'
           bank_transfer: '#/components/schemas/BankTransferPayment'
     CreditCardPayment:
       type: object

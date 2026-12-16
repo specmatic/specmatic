@@ -1,0 +1,4 @@
+actions:
+  - target: $.components.schemas.Cat.properties.type
+    update:
+      enum: [CAT, TIGER]

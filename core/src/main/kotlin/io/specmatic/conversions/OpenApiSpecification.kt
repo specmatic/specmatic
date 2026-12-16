@@ -2875,8 +2875,9 @@ class OpenApiSpecification(
         }
     }
 
-    private fun Map<String, String>.distinctByValue(): Map<String, String> {
-        return this.entries.distinctBy { it.value }.associate { it.key to it.value }
+    private fun Map<String, String>.mergeImpliedMappings(impliedMappings: Map<String, String>): Map<String, String> {
+        val explicitTargets = values.toSet()
+        return this + impliedMappings.filter { (value, target) -> value !in this && target !in explicitTargets }
     }
 
     private fun toSpecmaticPattern(mediaType: MediaType, jsonInFormData: Boolean = false, collectorContext: CollectorContext, contentType: String = ""): Pattern {
@@ -3197,7 +3198,7 @@ class OpenApiSpecification(
 
         val nullable = if (schema.oneOf.any { nullableEmptyObject(it) }) listOf(NullPattern) else emptyList()
         val impliedDiscriminatorMappings = schema.oneOf.impliedDiscriminatorMappings()
-        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings).distinctByValue()
+        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().mergeImpliedMappings(impliedDiscriminatorMappings)
         validateMappings(finalDiscriminatorMappings, collectorContext)
 
         return AnyPattern(
@@ -3221,7 +3222,7 @@ class OpenApiSpecification(
         }
 
         val impliedDiscriminatorMappings = schema.anyOf.impliedDiscriminatorMappings()
-        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings).distinctByValue()
+        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().mergeImpliedMappings(impliedDiscriminatorMappings)
         validateMappings(finalDiscriminatorMappings, collectorContext)
 
         return AnyOfPattern(
@@ -3238,6 +3239,7 @@ class OpenApiSpecification(
     }
 
     private fun validateMappings(mappings: Map<String, String>, collectorContext: CollectorContext) {
+        // TODO: Validate each mapped value against the target discriminator property's constraints
         val components = parsedOpenApi.components ?: Components()
         val schemas = components.schemas.orEmpty()
         mappings.forEach { (discriminatorValue, refPath) ->
@@ -3674,17 +3676,25 @@ class OpenApiSpecification(
 
         return schema.properties.orEmpty().map { (propertyName, propertyType) ->
             val propertyContext = propertiesContext.at(propertyName)
-            if (schema.discriminator?.propertyName == propertyName)
-                propertyName to ExactValuePattern(StringValue(patternName), discriminator = true)
-            else if (discriminatorDetails.hasValueForKey(propertyName)) {
-                propertyName to discriminatorDetails.valueFor(propertyName)
-            } else {
-                val optional = !fixedRequiredFields.contains(propertyName)
-                toSpecmaticParamName(optional, propertyName) to toSpecmaticPattern(
-                    schema = propertyType,
-                    typeStack = typeStack,
-                    collectorContext = propertyContext
-                )
+            val hasMapping = discriminatorDetails.hasValueForKey(propertyName)
+            val isSchemaDiscriminator = schema.discriminator?.propertyName == propertyName
+            when {
+                hasMapping -> {
+                    propertyName to discriminatorDetails.valueFor(propertyName)
+                }
+
+                isSchemaDiscriminator -> {
+                    propertyName to ExactValuePattern(StringValue(patternName), discriminator = true)
+                }
+
+                else -> {
+                    val optional = propertyName !in fixedRequiredFields
+                    toSpecmaticParamName(optional, propertyName) to toSpecmaticPattern(
+                        schema = propertyType,
+                        typeStack = typeStack,
+                        collectorContext = propertyContext
+                    )
+                }
             }
         }.toMap()
     }

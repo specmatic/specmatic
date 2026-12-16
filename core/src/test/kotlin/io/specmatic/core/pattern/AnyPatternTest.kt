@@ -19,8 +19,116 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import java.util.stream.Stream
+import io.specmatic.conversions.OpenApiSpecification
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class AnyPatternTest {
+    @Nested
+    inner class DiscriminatorAliases {
+        private val resolver = Resolver()
+        private val cat = JSONObjectPattern(mapOf("type" to StringPattern(), "lives" to NumberPattern()), typeAlias = "(Cat)")
+        private val dog = JSONObjectPattern(mapOf("type" to StringPattern(), "bark" to BooleanPattern()), typeAlias = "(Dog)")
+        private val pattern = AnyPattern(
+            listOf(cat, dog),
+            discriminator = Discriminator(
+                property = "type",
+                values = setOf("CAT", "TIGER", "DOG"),
+                mapping = mapOf(
+                    "CAT" to "#/components/schemas/Cat",
+                    "TIGER" to "#/components/schemas/Cat",
+                    "DOG" to "#/components/schemas/Dog"
+                ),
+            ),
+        )
+
+        @Test
+        fun `recursive examples retain each discriminator alias`() {
+            val cat = JSONObjectPattern(
+                typeAlias = "(Cat)",
+                pattern = mapOf("petType" to StringPattern(), "name" to StringPattern(), "child?" to DeferredPattern("(Cat)")),
+            )
+
+            val pattern = AnyPattern(
+                pattern = listOf(cat),
+                discriminator = Discriminator(
+                    property = "petType",
+                    values = setOf("CAT", "TIGER"),
+                    mapping = mapOf("CAT" to "#/components/schemas/Cat", "TIGER" to "#/components/schemas/Cat")
+                )
+            )
+
+            val example = parsedJSONObject("""
+            {
+              "petType": "CAT",
+              "name": "Misty",
+              "child": {
+                "petType": "CAT",
+                "name": "Kitten",
+                "child": {"petType": "TIGER", "name": "Stripes"}
+              }
+            }
+            """.trimIndent())
+
+            val resolver = Resolver(newPatterns = mapOf("(Cat)" to cat))
+            val result = pattern.fillInTheBlanks(example, resolver)
+
+            assertThat(result).isInstanceOf(HasValue::class.java)
+            assertThat(result.value).isEqualTo(example)
+        }
+
+        @Test
+        fun `negativeBasedOn mutates each schema once even when it has multiple aliases`() {
+            val expected = listOf(cat, dog).flatMap { it.negativeBasedOn(Row(), resolver).toList() }
+                .map { it.value }
+            val actual = pattern.negativeBasedOn(Row(), resolver).map { it.value }.toList()
+
+            assertThat(expected).isNotEmpty
+            assertThat(actual).containsExactlyElementsOf(expected)
+            assertThat(actual.map { it.typeAlias }.distinct()).containsExactly("(Cat)", "(Dog)")
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = ["CAT", "TIGER"])
+        fun `negative examples retain their selected alias and other fields`(alias: String) {
+            val catWithName = JSONObjectPattern(
+                pattern = mapOf("type" to StringPattern(), "name" to StringPattern(), "lives" to NumberPattern()),
+                typeAlias = "(Cat)",
+            )
+
+            val catAliases = mapOf("CAT" to "#/components/schemas/Cat", "TIGER" to "#/components/schemas/Cat")
+            val pattern = AnyPattern(
+                pattern = listOf(catWithName),
+                discriminator = Discriminator("type", catAliases.keys, catAliases),
+            )
+
+            val row = Row(
+                requestBodyJSONExample = JSONExample(
+                    jsonObject = parsedJSONObject("""{"type":"$alias","name":"Stripes","lives":9}"""),
+                    originalRow = Row(),
+                ),
+            )
+
+            val invalidLivesCases = pattern.negativeBasedOn(row, resolver)
+                .filterIsInstance<HasValue<Pattern>>()
+                .map { it.value.generate(resolver) as JSONObjectValue }
+                .filter { it.jsonObject["lives"] !is NumberValue && "lives" in it.jsonObject }
+                .toList()
+
+            assertThat(invalidLivesCases).isNotEmpty
+            assertThat(invalidLivesCases).allSatisfy { value ->
+                assertThat(value.jsonObject["type"]).isEqualTo(StringValue(alias))
+                assertThat(value.jsonObject["name"]).isEqualTo(StringValue("Stripes"))
+            }
+        }
+
+        @Test
+        fun `patterns without a discriminator retain their alternatives`() {
+            val plain = AnyPattern(listOf(StringPattern(), NumberPattern()), discriminator = null)
+            assertThat(plain.newBasedOn(resolver).toList()).containsExactly(StringPattern(), NumberPattern())
+            assertThat(plain.patternSet(resolver)).containsExactly(StringPattern(), NumberPattern())
+        }
+    }
+
     companion object {
         internal enum class OneOfVariantSelection {
             DISCRIMINATOR_ENUM,
@@ -2026,5 +2134,56 @@ internal class AnyPatternTest {
 
     private fun String.toDiscriminator(): ExactValuePattern {
         return ExactValuePattern(StringValue(this))
+    }
+
+    @Test
+    fun `positive derivation retains each valid alias`() {
+        val scenario = OpenApiSpecification.fromYAML(
+            yamlContent = Utils.readTextResource("openapi/discriminator_aliases_oneOf.yaml"), openApiFilePath = "",
+            overlayContent = Utils.readTextResource("openapi/discriminator_aliases_constraints_overlay.yaml"),
+        ).toFeature().scenarios.single()
+
+        val resolver = scenario.resolver
+        val body = resolvedHop(scenario.httpRequestPattern.body, resolver)
+        val variants = body.newBasedOn(Row(), resolver).toList()
+
+        val generated = variants.filterIsInstance<HasValue<Pattern>>().map { (pattern, _) ->
+            pattern.generate(resolver).let { (it as JSONObjectValue).getString("type") }
+        }
+
+        assertThat(variants.filterIsInstance<HasFailure<Pattern>>()).isEmpty()
+        assertThat(generated).containsExactlyInAnyOrder("CAT", "TIGER", "Dog")
+        assertThat(body.matches(parsedJSONObject("""{"lives":9}"""), resolver.partializeKeyCheck()).isSuccess()).isTrue()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["oneOf", "allOf"])
+    fun `repair fills target fields without changing the selected alias`(composition: String) {
+        val scenario = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_$composition.yaml").toFeature().scenarios.single()
+        val body = resolvedHop(scenario.httpRequestPattern.body, scenario.resolver)
+        val repaired = body.fixValue(parsedJSONObject("""{"type":"TIGER"}"""), scenario.resolver)
+        assertThat(repaired.let { (it as JSONObjectValue).getString("type") }).isEqualTo("TIGER")
+        assertThat((repaired as JSONObjectValue).jsonObject["lives"]).isInstanceOf(NumberValue::class.java)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["oneOf", "allOf"])
+    fun `positive variants retain aliases and negative variants mutate the target payload`(composition: String) {
+        val scenario = OpenApiSpecification.fromFile("src/test/resources/openapi/discriminator_aliases_$composition.yaml").toFeature().scenarios.single()
+
+        val body = resolvedHop(scenario.httpRequestPattern.body, scenario.resolver)
+        val positive = body.newBasedOn(Row(), scenario.resolver).filterIsInstance<HasValue<Pattern>>().map { (pattern) ->
+            pattern.generate(scenario.resolver).let {
+                (it as JSONObjectValue).getString("type")
+            }
+        }.toList()
+
+        assertThat(positive).contains("CAT", "TIGER")
+        val negative = body.negativeBasedOn(Row(), scenario.resolver).filterIsInstance<HasValue<Pattern>>().toList()
+        val variantsWithInvalidLives = negative.map { it.value.generate(scenario.resolver) }
+            .filterIsInstance<JSONObjectValue>()
+            .filter { it.jsonObject["lives"] !is NumberValue && "lives" in it.jsonObject }
+
+        assertThat(variantsWithInvalidLives).isNotEmpty()
     }
 }
