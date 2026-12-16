@@ -3678,20 +3678,25 @@ class OpenApiSpecification(
 
         return schema.properties.orEmpty().map { (propertyName, propertyType) ->
             val propertyContext = propertiesContext.at(propertyName)
-            if (schema.discriminator?.propertyName == propertyName)
-                // NOTE_FOR_YOGESH - We are blindly assiging an exactValuePattern here without even checking if
-                // the pattern for this property matches the patternName value.
-                propertyName to ExactValuePattern(StringValue(patternName), discriminator = true)
-            else if (discriminatorDetails.hasValueForKey(propertyName)) {
-                propertyName to discriminatorDetails.valueFor(propertyName)
-            } else {
-                val optional = !fixedRequiredFields.contains(propertyName)
-                toSpecmaticParamName(optional, propertyName) to toSpecmaticPattern(
-                    schema = propertyType,
-                    typeStack = typeStack,
-                    collectorContext = propertyContext
-                )
+            if (discriminatorDetails.hasValueForKey(propertyName)) {
+                return@map propertyName to discriminatorDetails.valueFor(propertyName)
             }
+
+            val propertyPattern = toSpecmaticPattern(
+                schema = propertyType,
+                typeStack = typeStack,
+                collectorContext = propertyContext
+            )
+
+            if (schema.discriminator?.propertyName == propertyName) {
+                val discriminatorValueMatchesPattern =
+                    propertyPattern.matches(StringValue(patternName), Resolver(newPatterns = patterns)).isSuccess()
+                if (discriminatorValueMatchesPattern)
+                    return@map propertyName to ExactValuePattern(StringValue(patternName), discriminator = true)
+            }
+
+            val optional = !fixedRequiredFields.contains(propertyName)
+            toSpecmaticParamName(optional, propertyName) to propertyPattern
         }.toMap()
     }
 
