@@ -3679,6 +3679,8 @@ class OpenApiSpecification(
         return schema.properties.orEmpty().map { (propertyName, propertyType) ->
             val propertyContext = propertiesContext.at(propertyName)
             if (schema.discriminator?.propertyName == propertyName)
+                // NOTE_FOR_YOGESH - We are blindly assiging an exactValuePattern here without even checking if
+                // the pattern for this property matches the patternName value.
                 propertyName to ExactValuePattern(StringValue(patternName), discriminator = true)
             else if (discriminatorDetails.hasValueForKey(propertyName)) {
                 propertyName to discriminatorDetails.valueFor(propertyName)

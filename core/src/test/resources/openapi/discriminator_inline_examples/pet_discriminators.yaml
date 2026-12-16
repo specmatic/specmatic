@@ -1,0 +1,96 @@
+openapi: 3.0.3
+info:
+  title: Pet discriminator repro
+  version: 1.0.0
+  description: |
+    Reproduces two discriminator issues in Specmatic 2.54.1.
+    Run: specmatic examples validate --spec-file=pet-discriminator-repro.yaml --examples-to-validate=INLINE
+    Expected: all three examples are valid. Actual: DOG and CAT fail (R3002), TIGER fails (R3001).
+    Then remove the two lines marked "Issue 1" and run again: DOG and CAT pass, TIGER still fails (R3001).
+paths:
+  /pets/{id}:
+    get:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          examples:
+            DOG_EXAMPLE:
+              value: P-001
+            CAT_EXAMPLE:
+              value: P-002
+            TIGER_EXAMPLE:
+              value: P-003
+      responses:
+        '200':
+          description: One of three pet shapes, selected by petType
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Dog'
+                  - $ref: '#/components/schemas/Cat'
+                  - $ref: '#/components/schemas/Bird'
+                discriminator:
+                  propertyName: petType
+                  mapping:
+                    DOG: '#/components/schemas/Dog'
+                    CAT: '#/components/schemas/Cat'
+                    TIGER: '#/components/schemas/Cat'
+                    BIRD: '#/components/schemas/Bird'
+              examples:
+                DOG_EXAMPLE:
+                  value:
+                    petType: DOG
+                    id: P-001
+                    breed: Beagle
+                CAT_EXAMPLE:
+                  value:
+                    petType: CAT
+                    id: P-002
+                    furColour: Grey
+                TIGER_EXAMPLE:
+                  value:
+                    petType: TIGER
+                    id: P-003
+                    furColour: Orange
+components:
+  schemas:
+    PetBase:
+      type: object
+      required: [petType, id]
+      properties:
+        petType:
+          type: string
+          enum: [DOG, CAT, TIGER, BIRD]
+        id:
+          type: string
+      discriminator:           # Issue 1: remove this line
+        propertyName: petType  # Issue 1: and this line
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/PetBase'
+        - type: object
+          required: [breed]
+          properties:
+            breed:
+              type: string
+    Cat:
+      allOf:
+        - $ref: '#/components/schemas/PetBase'
+        - type: object
+          required: [furColour]
+          properties:
+            furColour:
+              type: string
+    Bird:
+      allOf:
+        - $ref: '#/components/schemas/PetBase'
+        - type: object
+          required: [wingSpanCm]
+          properties:
+            wingSpanCm:
+              type: integer
+

@@ -78,6 +78,19 @@ class ExampleValidationModuleTest {
     }
 
     @Test
+    fun `should validate inline examples with discriminators on the base and response schemas`() {
+        val feature = OpenApiSpecification
+            .fromFile("src/test/resources/openapi/discriminator_inline_examples/pet_discriminators.yaml")
+            .toFeature()
+
+        val validationResults = exampleValidationModule.validateInlineExamples(feature, feature.inlineNamedStubs)
+
+        assertThat(validationResults.values).allSatisfy { result ->
+            assertThat(result.isSuccess()).withFailMessage(result.reportString()).isTrue()
+        }
+    }
+
+    @Test
     fun `should be able to match on pattern tokens instead of literal values`() {
         val scenario = Scenario(
             ScenarioInfo(
