@@ -3678,21 +3678,22 @@ class OpenApiSpecification(
 
         return schema.properties.orEmpty().map { (propertyName, propertyType) ->
             val propertyContext = propertiesContext.at(propertyName)
-            if (discriminatorDetails.hasValueForKey(propertyName)) {
-                return@map propertyName to discriminatorDetails.valueFor(propertyName)
-            }
-
             val propertyPattern = toSpecmaticPattern(
                 schema = propertyType,
                 typeStack = typeStack,
                 collectorContext = propertyContext
             )
+            val discriminatorPattern = when {
+                discriminatorDetails.hasValueForKey(propertyName) -> discriminatorDetails.valueFor(propertyName)
+                schema.discriminator?.propertyName == propertyName -> ExactValuePattern(StringValue(patternName), discriminator = true)
+                else -> null
+            }
 
-            if (schema.discriminator?.propertyName == propertyName) {
-                val discriminatorValueMatchesPattern =
-                    propertyPattern.matches(StringValue(patternName), Resolver(newPatterns = patterns)).isSuccess()
-                if (discriminatorValueMatchesPattern)
-                    return@map propertyName to ExactValuePattern(StringValue(patternName), discriminator = true)
+            if (discriminatorPattern != null) {
+                val resolver = Resolver(newPatterns = patterns)
+                val discriminatorValue = discriminatorPattern.generate(resolver)
+                if (propertyPattern.matches(discriminatorValue, resolver).isSuccess())
+                    return@map propertyName to discriminatorPattern
             }
 
             val optional = !fixedRequiredFields.contains(propertyName)

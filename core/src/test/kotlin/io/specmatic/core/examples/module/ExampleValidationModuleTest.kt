@@ -91,6 +91,18 @@ class ExampleValidationModuleTest {
     }
 
     @Test
+    fun `should reject inline example when explicit discriminator mapping value is outside the property enum`() {
+        val feature = OpenApiSpecification
+            .fromFile("src/test/resources/openapi/discriminator_inline_examples/mapping_value_outside_enum.yaml")
+            .toFeature()
+
+        val validationResults = exampleValidationModule.validateInlineExamples(feature, feature.inlineNamedStubs)
+
+        assertThat(validationResults.values).hasSize(1)
+        assertThat(validationResults.values.single().isSuccess()).isFalse()
+    }
+
+    @Test
     fun `should be able to match on pattern tokens instead of literal values`() {
         val scenario = Scenario(
             ScenarioInfo(
