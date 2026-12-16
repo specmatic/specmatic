@@ -3,6 +3,7 @@ package integration_tests
 import io.specmatic.testPort
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.*
+import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.pattern.parsedJSONObject
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.mock.ScenarioStub
@@ -13,10 +14,65 @@ import org.assertj.core.api.Assertions.fail
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
 class OneOfDiscriminatorTest {
+    @Nested
+    inner class InheritedDiscriminatorAliases {
+        private val contract = "src/test/resources/openapi/oneof_inherited_discriminator_aliases.yaml"
+
+        @Test
+        fun `strict loading rejects conflicting aliases before example validation`() {
+            val failure = assertThrows<ContractException> { OpenApiSpecification.fromFile(contract).toFeature() }
+            assertThat(failure.report()).contains(
+                "components.schemas.Pet.discriminator.mapping.DOG",
+                "components.schemas.Pet.discriminator.mapping.CAT",
+                "components.schemas.Pet.discriminator.mapping.TIGER",
+            )
+        }
+
+        @Test
+        fun `lenient loading recovers aliases across distinct branches without changing shared components`() {
+            val feature = OpenApiSpecification.fromFile(contract, lenientMode = true).toFeature()
+            val request = HttpRequest("GET", "/pets")
+            val validPayloads = mapOf(
+                "DOG" to parsedJSONObject("""{"petType":"DOG","bark":true}"""),
+                "CAT" to parsedJSONObject("""{"petType":"CAT","lives":9}"""),
+                "TIGER" to parsedJSONObject("""{"petType":"TIGER","lives":9}"""),
+            )
+
+            val requiredFields = mapOf("DOG" to "bark", "CAT" to "lives", "TIGER" to "lives")
+            for ((alias, payload) in validPayloads) {
+                assertThat(feature.matchResult(request, HttpResponse.ok(payload)).isSuccess()).describedAs(alias).isTrue()
+                val generated = feature.generateSchemaFlagBased("Pet", alias) as JSONObjectValue
+                assertThat(generated.getString("petType")).isEqualTo(alias)
+                assertThat(generated.jsonObject.keys).containsExactlyInAnyOrder("petType", requiredFields.getValue(alias))
+                assertThat(feature.matchResult(request, HttpResponse.ok(generated)).isSuccess()).isTrue()
+            }
+
+            for (payload in listOf(
+                """{"petType":"DOG","lives":9}""",
+                """{"petType":"CAT","bark":true}""",
+                """{"petType":"TIGER","bark":true}""",
+                """{"petType":"Cat","lives":9}""",
+            )) {
+                assertThat(feature.matchResult(request, HttpResponse.ok(parsedJSONObject(payload))).isSuccess())
+                    .describedAs(payload).isFalse()
+            }
+
+            fun matchesComponent(name: String, payload: JSONObjectValue) =
+                feature.matchResultSchemaFlagBased(null, name, payload, DefaultMismatchMessages).isSuccess()
+
+            assertThat(matchesComponent("Dog", parsedJSONObject("""{"petType":"Dog","bark":true}"""))).isTrue()
+            assertThat(matchesComponent("Cat", parsedJSONObject("""{"petType":"Cat","lives":9}"""))).isTrue()
+            assertThat(matchesComponent("Dog", validPayloads.getValue("DOG"))).isFalse()
+            assertThat(matchesComponent("Cat", validPayloads.getValue("CAT"))).isFalse()
+            assertThat(matchesComponent("Cat", validPayloads.getValue("TIGER"))).isFalse()
+        }
+    }
+
     @Nested
     inner class ChildrenDoNotHaveDiscriminator {
         val getAPI = OpenApiSpecification.fromYAML(

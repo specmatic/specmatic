@@ -10,6 +10,7 @@ import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.Resolver
 import io.specmatic.core.Result
 import io.specmatic.core.log.logger
+import io.specmatic.core.pattern.AnyPattern
 import io.specmatic.core.pattern.AdditionalProperties
 import io.specmatic.core.pattern.Base64StringPattern
 import io.specmatic.core.pattern.BinaryPattern
@@ -26,6 +27,7 @@ import io.specmatic.core.pattern.NumberPattern
 import io.specmatic.core.pattern.Pattern
 import io.specmatic.core.pattern.StringPattern
 import io.specmatic.core.pattern.UUIDPattern
+import io.specmatic.core.pattern.parsedJSONObject
 import io.specmatic.core.pattern.parsedValue
 import io.specmatic.core.pattern.resolvedHop
 import io.specmatic.core.pattern.withoutPatternDelimiters
@@ -102,7 +104,7 @@ data class PatternTestCase(val schema: Map<String, Any?>, val validate: (Pattern
     }
 }
 
-data class CompositePatternTestCase(val schemas: Map<String, PatternTestCase>, val validate: (Map<String, Pattern>, Resolver) -> Unit) {
+data class CompositePatternTestCase(val schemas: Map<String, PatternTestCase>, val validate: (Map<String, Pattern>, Resolver) -> Unit, val lenientMode: Boolean = false) {
     companion object {
         fun singleVersionCompositeCase(name: String, openApiVersion: OpenApiVersion, block: CompositePatternTestCase.Builder.() -> Unit): List<Arguments> {
             val builder = Builder()
@@ -129,7 +131,7 @@ data class CompositePatternTestCase(val schemas: Map<String, PatternTestCase>, v
             logger.log(openApiYamlString)
             logger.boundary()
 
-            val openApiSpecification = OpenApiSpecification.fromYAML(openApiYamlString, "TEST")
+            val openApiSpecification = OpenApiSpecification.fromYAML(openApiYamlString, "TEST", lenientMode = composite.lenientMode)
             val unreferencedSchemas = openApiSpecification.parseUnreferencedSchemas()
             val resolver = Resolver(newPatterns = unreferencedSchemas.plus(openApiSpecification.patterns))
             return Pair(unreferencedSchemas.mapKeys { withoutPatternDelimiters(it.key) }, resolver)
@@ -137,6 +139,7 @@ data class CompositePatternTestCase(val schemas: Map<String, PatternTestCase>, v
     }
 
     class Builder {
+        var lenientMode = false
         private val schemas: MutableMap<String, PatternTestCase> = linkedMapOf()
         private var validate: ((Map<String, Pattern>, Resolver) -> Unit)? = null
 
@@ -155,12 +158,19 @@ data class CompositePatternTestCase(val schemas: Map<String, PatternTestCase>, v
         }
 
         fun build(): CompositePatternTestCase {
-            return CompositePatternTestCase(schemas = schemas.toMap(), validate = validate ?: { _, _ -> })
+            return CompositePatternTestCase(schemas = schemas.toMap(), validate = validate ?: { _, _ -> }, lenientMode = lenientMode)
         }
     }
 }
 
 class YamlToPatternTests {
+    @ParameterizedTest(name = "{index}: [{0}] {1}")
+    @MethodSource("oneOfDiscriminatorRecoveryScenarios")
+    fun one_of_discriminator_recovery_tests(openApiVersion: OpenApiVersion, composite: CompositePatternTestCase, info: TestInfo) {
+        val (patterns, resolver) = parseAndExtractCompositePatterns(openApiVersion, composite)
+        composite.validate(patterns, resolver)
+    }
+
     private fun runCase(openApiVersion: OpenApiVersion, case: PatternTestCase, info: TestInfo) {
         val patterns = parseAndExtractPatterns(openApiVersion, mapOf("TestSchema" to case))
         assertThat(patterns).hasSize(1).containsKey("TestSchema")
@@ -1114,6 +1124,71 @@ class YamlToPatternTests {
                     }
                 }
             ).flatten().stream()
+        }
+
+        @JvmStatic
+        fun oneOfDiscriminatorRecoveryScenarios(): Stream<Arguments> {
+            return listOf(listOf("DOG"), listOf("DOG", "HOUND"), listOf("Dog", "DOG")).flatMap { aliases ->
+                multiVersionCompositeCase("oneOf recovers local aliases $aliases", OpenApiVersion.OAS30, OpenApiVersion.OAS31) {
+                    lenientMode = true
+                    val dogRef = "#/components/schemas/Dog"
+                    schema("Pet") {
+                        schema {
+                            put("oneOf", listOf(mapOf($$"$ref" to dogRef)))
+                            put(
+                                key = "discriminator",
+                                value = mapOf("propertyName" to "petType", "mapping" to aliases.associateWith { dogRef })
+                            )
+                        }
+                    }
+                    schema("OtherPet") {
+                        schema {
+                            put("oneOf", listOf(mapOf($$"$ref" to dogRef)))
+                            put(
+                                key = "discriminator",
+                                value = mapOf("propertyName" to "petType", "mapping" to mapOf("CANINE" to dogRef))
+                            )
+                        }
+                    }
+                    schema("Dog") {
+                        schema {
+                            put(
+                                key = "allOf",
+                                value = listOf(
+                                    mapOf($$"$ref" to "#/components/schemas/PetBase"),
+                                    mapOf("type" to "object")
+                                )
+                            )
+                        }
+                    }
+                    schema("PetBase") {
+                        schema {
+                            put("type", "object")
+                            put("required", listOf("petType"))
+                            put("properties", mapOf("petType" to mapOf("type" to "string")))
+                            put("discriminator", mapOf("propertyName" to "petType"))
+                        }
+                    }
+                    validate { patterns, resolver ->
+                        val pet = patterns.getValue("Pet") as AnyPattern
+                        val otherPet = patterns.getValue("OtherPet")
+                        val dog = patterns["Dog"] ?: resolver.getPattern("(Dog)")
+                        fun payload(alias: String) = parsedJSONObject("""{"petType":"$alias"}""")
+
+                        assertThat(pet.pattern).hasSize(1)
+                        aliases.forEach { alias ->
+                            assertThat(pet.matches(payload(alias), resolver).isSuccess()).isTrue()
+                            assertThat(pet.generateValue(resolver, alias)).isEqualTo(payload(alias))
+                            assertThat(otherPet.matches(payload(alias), resolver).isSuccess()).isFalse()
+                        }
+
+                        assertThat(dog.matches(payload("Dog"), resolver).isSuccess()).isTrue()
+                        assertThat(dog.matches(payload("DOG"), resolver).isSuccess()).isFalse()
+                        assertThat(pet.matches(payload("CANINE"), resolver).isSuccess()).isFalse()
+                        assertThat(otherPet.matches(payload("CANINE"), resolver).isSuccess()).isTrue()
+                    }
+                }
+            }.stream()
         }
 
         @JvmStatic

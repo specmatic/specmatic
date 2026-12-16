@@ -58,6 +58,7 @@ import io.swagger.v3.parser.util.ClasspathHelper
 import org.apache.http.HttpHeaders.AUTHORIZATION
 import java.io.File
 import java.net.URI
+import kotlin.collections.plus
 
 private const val BEARER_SECURITY_SCHEME = "bearer"
 private const val BASIC_SECURITY_SCHEME = "basic"
@@ -3189,28 +3190,51 @@ class OpenApiSpecification(
     }
 
     private fun handleOneOf(schema: Schema<*>, typeStack: List<String>, patternName: String, collectorContext: CollectorContext): Pattern {
-        val oneOfContext = collectorContext.at("oneOf")
-        val candidatePatterns = schema.oneOf.withIndex().mapNotNull { (index, schema) ->
-            val oneOfIndexContext = oneOfContext.at(index)
-            if (nullableEmptyObject(schema)) return@mapNotNull null
-            toSpecmaticPattern(schema = schema, typeStack = typeStack, collectorContext = oneOfIndexContext)
+        val property = schema.discriminator?.propertyName
+        val explicitMappings = schema.discriminator?.mapping.orEmpty()
+        val mappings = explicitMappings.mergeImpliedMappings(schema.oneOf.impliedDiscriminatorMappings())
+        val recovery = property?.let {
+            OneOfDiscriminatorRecovery(
+                property = it,
+                componentPatterns = patterns,
+                collectorContext = collectorContext,
+                explicitAliases = explicitMappings.keys,
+                targetsByAlias = mappings.mapValues { (_, reference) -> componentNameFromReference(reference) },
+            )
         }
 
-        val nullable = if (schema.oneOf.any { nullableEmptyObject(it) }) listOf(NullPattern) else emptyList()
-        val impliedDiscriminatorMappings = schema.oneOf.impliedDiscriminatorMappings()
-        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().mergeImpliedMappings(impliedDiscriminatorMappings)
-        validateMappings(finalDiscriminatorMappings, collectorContext)
+        val candidates = convertOneOfCandidates(schema, typeStack, collectorContext, recovery)
+        validateMappings(mappings, collectorContext)
 
         return AnyPattern(
-            candidatePatterns.plus(nullable),
+            pattern = candidates,
             typeAlias = "(${patternName})",
             discriminator = Discriminator.create(
-                schema.discriminator?.propertyName,
-                finalDiscriminatorMappings.keys.toSet(),
-                finalDiscriminatorMappings,
+                mapping = mappings,
+                discriminatorValues = mappings.keys.toSet(),
+                discriminatorProperty = schema.discriminator?.propertyName,
             ),
         ).let {
             cacheComponentPattern(patternName, it)
+        }
+    }
+
+    private fun convertOneOfCandidates(schema: Schema<*>, typeStack: List<String>, collectorContext: CollectorContext, recovery: OneOfDiscriminatorRecovery?): List<Pattern> {
+        val oneOfContext = collectorContext.at("oneOf")
+        val candidates = schema.oneOf.mapIndexedNotNull { index, branch ->
+            if (nullableEmptyObject(branch)) return@mapIndexedNotNull null
+            val context = oneOfContext.at(index)
+
+            val candidate = toSpecmaticPattern(schema = branch, typeStack = typeStack, collectorContext = context)
+            recovery
+                ?.recover(componentName = branch.`$ref`?.let(::componentNameFromReference), candidate = candidate, branchContext = context)
+                ?: candidate
+        }
+
+        return if (schema.oneOf.any { nullableEmptyObject(it) }) {
+            candidates + NullPattern
+        } else {
+            candidates
         }
     }
 

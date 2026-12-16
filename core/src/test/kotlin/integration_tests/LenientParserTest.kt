@@ -14,6 +14,8 @@ import io.specmatic.core.pattern.resolvedHop
 import io.specmatic.core.utilities.yamlMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Named
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInfo
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.params.ParameterizedTest
@@ -94,6 +96,61 @@ class LenientParserTest {
     @ParameterizedTest
     @MethodSource("allOfSchemaTestCases")
     fun `allOf schema test cases`(version: OpenApiVersion, case: LenientParseTestCase, info: TestInfo) = runLenientCase(version, case)
+
+    @Nested
+    inner class InheritedDiscriminatorTests {
+        @Test
+        fun `oneOf reports a conflicting effective discriminator alias`() {
+            runLenientCase(OpenApiVersion.OAS31, inheritedDiscriminatorCase("DOG").apply {
+                assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
+                assert("components.schemas.Pet.discriminator.mapping.DOG") {
+                    toContainViolation(OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING)
+                    toContainText("Discriminator 'petType' maps 'DOG' to 'Dog', but 'Dog' already uses 'Dog' as its discriminator value")
+                }
+            }.build())
+        }
+
+        @Test
+        fun `oneOf accepts a matching effective discriminator alias`() {
+            runLenientCase(OpenApiVersion.OAS31, inheritedDiscriminatorCase("Dog").apply {
+                assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(0) }
+            }.build())
+        }
+
+        private fun inheritedDiscriminatorCase(alias: String) = LenientParseTestCase.Builder().apply {
+            openApi {
+                paths {
+                    path("/pets") {
+                        operation("get") {
+                            response(200) {
+                                content {
+                                    mediaType("application/json") { schemaRef("Pet") }
+                                }
+                            }
+                        }
+                    }
+                }
+                components {
+                    schemas {
+                        schema("Pet") {
+                            put("oneOf", listOf(mapOf($$"$ref" to "#/components/schemas/Dog")))
+                            put("discriminator", mapOf("propertyName" to "petType", "mapping" to mapOf(alias to "#/components/schemas/Dog")))
+                        }
+                        schema("Dog") {
+                            put("allOf", listOf(mapOf($$"$ref" to "#/components/schemas/PetBase"), mapOf("type" to "object")))
+                        }
+                        schema("PetBase") {
+                            put("type", "object")
+                            put("required", listOf("petType"))
+                            put("properties", mapOf("petType" to mapOf("type" to "string")))
+                            put("discriminator", mapOf("propertyName" to "petType", "mapping" to mapOf("CAT" to "#/components/schemas/Cat")))
+                        }
+                        schema("Cat") { put("type", "object") }
+                    }
+                }
+            }
+        }
+    }
 
     @ParameterizedTest
     @MethodSource("oneOfSchemaTestCases")
