@@ -11,6 +11,7 @@ dependencies {
     implementation("io.netty:netty-transport-native-epoll:4.2.19.Final")
     implementation("io.netty:netty-codec-http:4.2.19.Final")
     implementation("io.netty:netty-codec-http2:4.2.19.Final")
+    implementation("io.netty:netty-handler:4.2.19.Final")
     implementation("io.specmatic.build-reporter:specmatic-reporter-min:${project.property("specmaticReporterVersion")}") {
         exclude(group = "commons-logging", module = "commons-logging")
         exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
@@ -21,7 +22,9 @@ dependencies {
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("org.apache.commons:commons-lang3:3.22.0")
     implementation("io.cucumber:gherkin:33.0.0")
-    implementation("io.ktor:ktor-server-netty-jvm:2.3.13")
+    implementation("io.ktor:ktor-server-netty-jvm:2.3.13") {
+        exclude(group = "io.netty", module = "netty-handler")
+    }
     implementation("io.ktor:ktor-server-core-jvm:2.3.13")
     implementation("io.ktor:ktor-network-tls-certificates-jvm:2.3.13")
     implementation("io.ktor:ktor-client-core-jvm:2.3.13")
@@ -29,7 +32,10 @@ dependencies {
     implementation("io.ktor:ktor-server-cors-jvm:2.3.13")
     implementation("io.ktor:ktor-server-double-receive-jvm:2.3.13")
     implementation("io.ktor:ktor-server-content-negotiation-jvm:2.3.13")
-    implementation("io.ktor:ktor-serialization-jackson-jvm:2.3.13")
+    implementation("io.ktor:ktor-serialization-jackson-jvm:2.3.13") {
+        exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
+        exclude(group = "com.fasterxml.jackson.module", module = "jackson-module-kotlin")
+    }
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
     implementation("com.jayway.jsonpath:json-path:2.10.0")
 
@@ -39,7 +45,16 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
     implementation("org.eclipse.jgit:org.eclipse.jgit:7.4.0.202509020913-r")
-    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r")
+    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r") {
+        exclude(group = "org.apache.sshd", module = "sshd-osgi")
+        exclude(group = "org.apache.sshd", module = "sshd-sftp")
+    }
+    implementation("org.apache.sshd:sshd-osgi:2.20.1")
+    implementation("org.apache.sshd:sshd-sftp:2.20.1") {
+        // These classes are already bundled in sshd-osgi.
+        exclude(group = "org.apache.sshd", module = "sshd-common")
+        exclude(group = "org.apache.sshd", module = "sshd-core")
+    }
     implementation("com.fasterxml.jackson.core:jackson-core:2.23.0")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
 
