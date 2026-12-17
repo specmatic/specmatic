@@ -31,7 +31,16 @@ dependencies {
     implementation("org.junit.platform:junit-platform-reporting:1.14.5")
 
     implementation("org.eclipse.jgit:org.eclipse.jgit:7.4.0.202509020913-r")
-    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r")
+    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r") {
+        exclude(group = "org.apache.sshd", module = "sshd-osgi")
+        exclude(group = "org.apache.sshd", module = "sshd-sftp")
+    }
+    implementation("org.apache.sshd:sshd-osgi:2.20.1")
+    implementation("org.apache.sshd:sshd-sftp:2.20.1") {
+        // These classes are already bundled in sshd-osgi.
+        exclude(group = "org.apache.sshd", module = "sshd-common")
+        exclude(group = "org.apache.sshd", module = "sshd-core")
+    }
 
     implementation("org.apache.ant:ant-junit:1.10.18")
 
