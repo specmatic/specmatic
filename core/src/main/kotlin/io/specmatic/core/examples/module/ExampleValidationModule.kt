@@ -97,6 +97,10 @@ class ExampleValidationModule(private val lenientMode: Boolean = false, private 
 
     fun validateExample(contractFile: File, exampleFile: File): ValidationResult {
         val feature = parseContractFileToFeature(contractFile, specmaticConfig = specmaticConfig, lenientMode = lenientMode)
+        return validateExampleWithHooks(feature, exampleFile)
+    }
+
+    fun validateExampleWithHooks(feature: Feature, exampleFile: File): ValidationResult {
         return ValidationResult(
             exampleValidationResult = validateExample(feature, exampleFile),
             hookValidationResult = callLifecycleHook(feature, ExampleModule(specmaticConfig).getExamplesFromFiles(listOf(exampleFile)))

@@ -78,6 +78,14 @@ An API specification selected for a backward compatibility check. Schema fragmen
 **Schema fragment**:
 A document containing reusable schema definitions referenced by a specification or another fragment, without itself being a complete API specification.
 
+## OpenAPI overlays
+
+**Explicit overlay**:
+An overlay the user selects for a particular OpenAPI specification.
+
+**Implicit overlay**:
+An overlay Specmatic associates with an OpenAPI specification by its name and location.
+
 ## OpenAPI object schemas
 
 **Object property count**:

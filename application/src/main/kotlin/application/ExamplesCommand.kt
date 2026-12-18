@@ -7,6 +7,7 @@ import io.specmatic.core.examples.module.*
 import io.specmatic.core.examples.server.ScenarioFilter
 import io.specmatic.core.log.configureLogging
 import io.specmatic.core.log.logger
+import io.specmatic.core.overlay.readOverlay
 import io.specmatic.core.utilities.capitalizeFirstChar
 import io.specmatic.license.core.cli.Category
 import io.specmatic.stub.isOpenAPI
@@ -57,6 +58,12 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
 
         @Option(names = ["--contract-file", "--spec-file"], description = ["Contract file path"], required = false)
         var contractFile: File? = null
+
+        @Option(
+            names = ["--overlay-file"],
+            description = ["Apply a YAML, YML or JSON overlay to --spec-file (or --contract-file) before the implicit overlay. Cannot be used with --specs-dir."]
+        )
+        val overlayFile: File? = null
 
         @Option(names = ["--example-file"], description = ["Example file path"], required = false)
         val exampleFile: File? = null
@@ -118,17 +125,32 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
         override fun call(): Int {
             configureLogger(this.verbose)
 
-            if(contractFile != null) {
-                OpenApiSpecification.checkSpecValidity(contractFile!!.canonicalPath, lenientMode)
+            val contract = contractFile
+            if (overlayFile != null && (contract == null || specsDir != null)) {
+                logger.log("--overlay-file requires --spec-file or --contract-file and cannot be used with --specs-dir")
+                return FAILURE_EXIT_CODE
+            }
 
-                if(exampleFile != null) return validateExampleFile(contractFile!!, exampleFile)
+            if (contract != null) {
+                val overlayContent = try {
+                    overlayFile?.let { readOverlay(it.canonicalPath) }
+                } catch (e: Exception) {
+                    logger.log(e.message ?: "Cannot read overlay file $overlayFile")
+                    return FAILURE_EXIT_CODE
+                }
+                OpenApiSpecification.checkSpecValidity(contract.canonicalPath, lenientMode, overlayContent)
+                val feature = parseContractFileToFeature(
+                    contract, specmaticConfig = specmaticConfig, lenientMode = lenientMode, overlayContent = overlayContent.orEmpty()
+                )
+
+                if(exampleFile != null) return validateExampleFile(feature, exampleFile)
                 if(examplesDir != null) {
-                    val (exitCode, validationResults) = validateExamplesDir(contractFile!!, examplesDir)
+                    val (exitCode, validationResults) = validateExamplesDir(feature, examplesDir)
 
                     printValidationResult(validationResults.exampleValidationResults, "Example directory")
                     return if (exitCode == FAILURE_EXIT_CODE) FAILURE_EXIT_CODE else validationResults.exitCode
                 }
-                return validateImplicitAndConfigExamples(contractFile!!)
+                return validateImplicitAndConfigExamples(contract, feature)
             }
 
             if (specsDir != null && examplesBaseDir != null) {
@@ -159,14 +181,9 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
             return FAILURE_EXIT_CODE
         }
 
-        private fun validateExampleFile(contractFile: File, exampleFile: File): Int {
-            if (!contractFile.exists()) {
-                logger.log("Could not find file ${contractFile.path}")
-                return FAILURE_EXIT_CODE
-            }
-
+        private fun validateExampleFile(feature: Feature, exampleFile: File): Int {
             try {
-                val validationResult = exampleValidationModule.validateExample(contractFile, exampleFile)
+                val validationResult = exampleValidationModule.validateExampleWithHooks(feature, exampleFile)
 
                 validationResult.errorMessage?.let {
                     logger.log(it)
@@ -178,9 +195,6 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
                 return FAILURE_EXIT_CODE
             }
         }
-
-        private fun validateExamplesDir(contractFile: File, examplesDir: File): Pair<Int, ValidationResults> =
-            validateExamplesDir(parseContractFileToFeature(contractFile, specmaticConfig = specmaticConfig, lenientMode = lenientMode), examplesDir)
 
         private fun validateExamplesDir(feature: Feature, examplesDir: File): Pair<Int, ValidationResults> {
             val (externalExampleDir, externalExamples) = ExampleModule(specmaticConfig).loadExternalExamples(examplesDir = examplesDir)
@@ -227,9 +241,7 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
             return validationResults
         }
 
-        private fun validateImplicitAndConfigExamples(contractFile: File): Int {
-            val feature = parseContractFileToFeature(contractFile, specmaticConfig = specmaticConfig, lenientMode = lenientMode)
-
+        private fun validateImplicitAndConfigExamples(contractFile: File, feature: Feature): Int {
             val (validateInline, validateExternal) = getValidateInlineAndValidateExternalFlags()
 
             val inlineExampleValidationResults =
