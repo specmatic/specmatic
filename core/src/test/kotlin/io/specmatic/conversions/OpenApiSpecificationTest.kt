@@ -10195,35 +10195,32 @@ paths:
     }
 
     @Test
-    fun `should not resolve deep discriminators in an allOf schema`() {
+    fun `should preserve inherited discriminator alternatives and required response fields through allOf`() {
         val specFile = "src/test/resources/openapi/vehicle_deep_allof.yaml"
+
         val feature = OpenApiSpecification.fromFile(specFile).toFeature()
 
         assertThat(feature.scenarios).allSatisfy { scenario ->
             val responseBodyPattern = resolvedHop(scenario.httpResponsePattern.body, scenario.resolver).let {
-                when (it) {
-                    is ListPattern -> resolvedHop(it.pattern, scenario.resolver)
-                    else -> it
-                }
+                if (it is ListPattern) resolvedHop(it.pattern, scenario.resolver) else it
             }
-            val requestBodyPattern = scenario.httpRequestPattern.body.takeIf { it !is NoBodyPattern }?.let {
-                resolvedHop(scenario.httpRequestPattern.body, scenario.resolver)
+            assertThat(responseBodyPattern).isInstanceOf(AnyPattern::class.java)
+            val responseAlternatives = responseBodyPattern as AnyPattern
+            assertThat(responseAlternatives.discriminator?.values).containsExactlyInAnyOrder("car", "truck")
+            assertThat(responseAlternatives.pattern).hasSize(2).allSatisfy { alternative ->
+                val objectPattern = resolvedHop(alternative, scenario.resolver) as JSONObjectPattern
+                assertThat(objectPattern.pattern).containsKey("id").doesNotContainKey("id?")
             }
 
-            assertThat(responseBodyPattern).isNotInstanceOf(AnyPattern::class.java)
-            if (requestBodyPattern != null) {
-                when (scenario.method) {
-                    "POST" -> {
-                        assertThat(requestBodyPattern).isInstanceOf(AnyPattern::class.java)
-            (requestBodyPattern as AnyPattern).let {
-              assertThat(it.pattern).hasSize(2)
-              val discriminator = it.discriminator ?: fail("Expected discriminator")
-              assertThat(discriminator.property).isEqualTo("type")
-              assertThat(discriminator.values).containsExactlyInAnyOrder("car", "truck")
-                        }
-                    }
-                    "PATCH" -> assertThat(requestBodyPattern).isNotInstanceOf(AnyPattern::class.java)
-                    else -> Exception("Unexpected method: ${scenario.method}")
+            if (scenario.httpRequestPattern.body !is NoBodyPattern) {
+                val requestPattern = resolvedHop(scenario.httpRequestPattern.body, scenario.resolver) as AnyPattern
+                assertThat(requestPattern.discriminator?.values).containsExactlyInAnyOrder("car", "truck")
+                assertThat(requestPattern.pattern).hasSize(2).allSatisfy { alternative ->
+                    val objectPattern = resolvedHop(alternative, scenario.resolver) as JSONObjectPattern
+                    if (scenario.method == "PATCH")
+                        assertThat(objectPattern.pattern).containsKey("id").doesNotContainKey("id?")
+                    else
+                        assertThat(objectPattern.pattern).containsKey("id?").doesNotContainKey("id")
                 }
             }
         }

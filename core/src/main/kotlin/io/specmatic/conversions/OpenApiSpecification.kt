@@ -55,10 +55,12 @@ import io.swagger.v3.oas.models.servers.Server
 import io.swagger.v3.parser.core.models.ParseOptions
 import io.swagger.v3.parser.core.models.SwaggerParseResult
 import io.swagger.v3.parser.reference.*
+import io.swagger.v3.oas.models.media.Discriminator as OpenApiDiscriminator
 import io.swagger.v3.parser.util.ClasspathHelper
 import org.apache.http.HttpHeaders.AUTHORIZATION
 import java.io.File
 import java.net.URI
+import kotlin.collections.orEmpty
 
 private const val BEARER_SECURITY_SCHEME = "bearer"
 private const val BASIC_SECURITY_SCHEME = "basic"
@@ -2903,9 +2905,86 @@ class OpenApiSpecification(
         )
     }
 
-    private fun resolveDeepAllOfs(schema: Schema<*>, discriminatorDetails: DiscriminatorDetails, typeStack: Set<String>, topLevel: Boolean, collectorContext: CollectorContext): Pair<List<DeepAllOfSchema>, DiscriminatorDetails> {
+    private data class DiscriminatorDeclaration(val discriminator: OpenApiDiscriminator, val context: CollectorContext)
+
+    private fun collectDiscriminatorDeclarationsFromSchemaAndAllOfs(
+        schema: Schema<*>,
+        context: CollectorContext,
+        visitedReferences: Set<String> = emptySet()
+    ): List<DiscriminatorDeclaration> {
+        val reference = schema.`$ref`
+
+        if (reference != null) {
+            if (reference in visitedReferences) return emptyList()
+            val resolved = resolveSchemaIfRef(schema, collectorContext = context)
+            return collectDiscriminatorDeclarationsFromSchemaAndAllOfs(
+                schema = resolved.resolvedSchema,
+                context = resolved.collectorContext,
+                visitedReferences = visitedReferences + reference
+            )
+        }
+
+        val discriminatorDeclarationAtRoot = schema.discriminator?.let {
+            DiscriminatorDeclaration(it, context)
+        }
+        val discriminatorDeclarationsAtSchemaLevel = schema.allOf.orEmpty().flatMapIndexed { index, parent ->
+            collectDiscriminatorDeclarationsFromSchemaAndAllOfs(
+                schema = parent,
+                context = context.at("allOf").at(index),
+                visitedReferences = visitedReferences
+            )
+        }
+
+        return when (discriminatorDeclarationAtRoot) {
+            null -> discriminatorDeclarationsAtSchemaLevel
+            else -> listOf(discriminatorDeclarationAtRoot) + discriminatorDeclarationsAtSchemaLevel
+        }
+    }
+
+    private fun selectDiscriminatorFrom(declarations: List<DiscriminatorDeclaration>): DiscriminatorDeclaration? {
+        val firstExplicitDiscriminatorDeclaration = declarations.firstOrNull {
+            it.discriminator.mapping.isNullOrEmpty().not()
+        }
+
+        val selectedDiscriminatorDeclaration = firstExplicitDiscriminatorDeclaration
+            ?: declarations.firstOrNull()
+            ?: return null
+        val selectedDiscriminator = selectedDiscriminatorDeclaration.discriminator
+        val selectionReason = if (selectedDiscriminator.mapping.isNullOrEmpty())
+            "it is the first declaration"
+        else
+            "it is the first declaration with explicit mappings"
+
+        declarations.forEach { declaration ->
+            val discriminator = declaration.discriminator
+            if (discriminator.propertyName != selectedDiscriminator.propertyName ||
+                discriminator.mapping.orEmpty() != selectedDiscriminator.mapping.orEmpty()
+            ) {
+                declaration.context.at("discriminator").record(
+                    isWarning = lenientMode,
+                    ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
+                    message = "Conflicting discriminator declarations: ${declaration.context.pathOrRoot} uses " +
+                        "property ${discriminator.propertyName} with mappings ${discriminator.mapping.orEmpty()}, while " +
+                        "${selectedDiscriminatorDeclaration.context.pathOrRoot} uses property ${selectedDiscriminator.propertyName} " +
+                        "with mappings ${selectedDiscriminator.mapping.orEmpty()}. Using declaration at " +
+                        "${selectedDiscriminatorDeclaration.context.pathOrRoot} because $selectionReason."
+                )
+            }
+        }
+
+        return selectedDiscriminatorDeclaration
+    }
+
+    private fun resolveDeepAllOfs(
+        schema: Schema<*>,
+        discriminatorDetails: DiscriminatorDetails,
+        typeStack: Set<String>,
+        topLevel: Boolean,
+        collectorContext: CollectorContext,
+        selectedDiscriminator: OpenApiDiscriminator? = schema.discriminator
+    ): Pair<List<DeepAllOfSchema>, DiscriminatorDetails> {
         // Pair<String [property name], Map<String [possible value], Pair<String [Schema name derived from the ref], Schema<Any> [reffed schema]>>>
-        val newDiscriminatorDetailsDetails: Triple<String, Map<String, Pair<String, List<DeepAllOfSchema>>>, DiscriminatorDetails>? = if (!topLevel) null else schema.discriminator?.let { rawDiscriminator ->
+        val newDiscriminatorDetailsDetails: Triple<String, Map<String, Pair<String, List<DeepAllOfSchema>>>, DiscriminatorDetails>? = if (!topLevel) null else selectedDiscriminator?.takeUnless { it.mapping.isNullOrEmpty() }?.let { rawDiscriminator ->
             rawDiscriminator.propertyName?.let { propertyName ->
                 val mapping = rawDiscriminator.mapping ?: emptyMap()
 
@@ -3036,6 +3115,41 @@ class OpenApiSpecification(
         this.additionalProperties == null
     }
 
+    private fun composePropertiesIntoASchemaProperty(
+        schemas: List<DeepAllOfSchema>,
+        discriminator: DiscriminatorDetails,
+        implicitDiscriminatorProperty: String?,
+        aliasName: String,
+        typeStack: List<String>,
+        extensions: MutableMap<String, Any>?
+    ): SchemaProperty {
+        val requiredFields = schemas.flatMap { it.schema.required.orEmpty() }.distinct()
+        val propertyNames = schemas.flatMap { it.schema.properties.orEmpty().keys }.toSet()
+
+        return schemas.map { (constituentSchema, _, context) ->
+            SchemaProperty(
+                extensions = constituentSchema.extensions.orEmpty(),
+                properties = toSchemaProperties(
+                    schema = constituentSchema,
+                    requiredFields = requiredFields,
+                    patternName = aliasName,
+                    typeStack = typeStack,
+                    discriminatorDetails = discriminator,
+                    collectorContext = context,
+                    requiredFieldPropertyNames = propertyNames,
+                    implicitDiscriminatorProperty = implicitDiscriminatorProperty
+                )
+            )
+        }.fold(
+            SchemaProperty(extensions = extensions.orEmpty(), properties = emptyMap())
+        ) { accumulated, entry ->
+            accumulated.copy(
+                extensions = accumulated.extensions.plus(entry.extensions),
+                properties = combine(entry.properties, accumulated.properties)
+            )
+        }
+    }
+
     private fun handleAllOf(schema: Schema<*>, typeStack: List<String>, patternName: String, collectorContext: CollectorContext): Pattern {
         if (schema.isPureSingleSchemaAllOf()) {
             val schemaContext = collectorContext.at("allOf").at(0)
@@ -3043,79 +3157,52 @@ class OpenApiSpecification(
             return cacheComponentPattern(patternName, annotateAllOfPattern(pattern, schema, patternName))
         }
 
-        val (deepListOfAllOfs, allDiscriminators) = resolveDeepAllOfs(schema, DiscriminatorDetails(), emptySet(), topLevel = true, collectorContext = collectorContext)
-        val explodedDiscriminators = allDiscriminators.explode()
-        val allOfRequiredFields = deepListOfAllOfs.flatMap { it.schema.required.orEmpty() }.distinct()
-        val allOfPropertyNames = deepListOfAllOfs.flatMap { it.schema.properties.orEmpty().keys }.toSet()
+        val discriminatorDeclarations = collectDiscriminatorDeclarationsFromSchemaAndAllOfs(schema, collectorContext)
+        val selectedDiscriminatorDeclaration = selectDiscriminatorFrom(discriminatorDeclarations)
+        val selectedDiscriminator = selectedDiscriminatorDeclaration?.discriminator
 
-        val schemaProperties = explodedDiscriminators.map { discriminator ->
-            val schemasFromDiscriminator = discriminator.schemas
-            val schemasToProcess = deepListOfAllOfs + schemasFromDiscriminator
-            val propertyNamesInComposition = allOfPropertyNames + schemasFromDiscriminator.flatMap { it.schema.properties.orEmpty().keys }
-            val requiredFieldsInComposition = (allOfRequiredFields + schemasFromDiscriminator.flatMap { it.schema.required.orEmpty() }).distinct()
-
-            schemasToProcess.map { (schemaToProcess, schemaPatternName, schemaCollectorContext) ->
-                SchemaProperty(
-                    extensions = schemaToProcess.extensions.orEmpty(),
-                    properties = toSchemaProperties(
-                        schema = schemaToProcess,
-                        requiredFields = requiredFieldsInComposition,
-                        patternName = schemaPatternName ?: patternName,
-                        typeStack = typeStack,
-                        discriminatorDetails = discriminator,
-                        collectorContext = schemaCollectorContext,
-                        requiredFieldPropertyNames = propertyNamesInComposition,
-                    )
-                )
-            }.fold(SchemaProperty(extensions = schema.extensions.orEmpty(), properties = emptyMap())) { propertiesAcc, propertiesEntry ->
-                val (extensions, properties) = propertiesEntry
-                propertiesAcc.copy(
-                    extensions = propertiesAcc.extensions.plus(extensions),
-                    properties = combine(properties, propertiesAcc.properties)
-                )
-            }
+        val implicitDiscriminatorProperty = selectedDiscriminator?.propertyName.takeIf {
+            selectedDiscriminator?.mapping.isNullOrEmpty()
         }
 
-        val schemasWithOneOf = deepListOfAllOfs.filter { it.schema.oneOf != null }
-        val oneOfs = schemasWithOneOf.flatMap { (schemaToProcess, schemaPatternName, schemaCollectorContext) ->
-            schemaToProcess.oneOf.mapIndexed { index, schema ->
-                val indexContext = schemaCollectorContext.at("oneOf").at(index)
-                val resolvedRef = resolveSchemaIfRef(schema, schemaPatternName ?: patternName, indexContext)
-                val propertyNamesInComposition = allOfPropertyNames + resolvedRef.resolvedSchema.properties.orEmpty().keys
-                val requiredFieldsInComposition = (allOfRequiredFields + resolvedRef.resolvedSchema.required.orEmpty()).distinct()
-
-                Triple(resolvedRef.componentName, SchemaProperty(
-                    resolvedRef.resolvedSchema.extensions.orEmpty(), toSchemaProperties(
-                        schema = resolvedRef.resolvedSchema,
-                        requiredFields = requiredFieldsInComposition,
-                        patternName = resolvedRef.componentName,
-                        typeStack = typeStack,
-                        collectorContext = resolvedRef.collectorContext,
-                        requiredFieldPropertyNames = propertyNamesInComposition,
-                    )
-                ), requiredFieldsInComposition.toSet())
-            }.flatMap { (componentName, schemaProperty, requiredFields) ->
-                schemaProperties.map {
-                    componentName to SchemaProperty(
-                        extensions = it.extensions.plus(schemaProperty.extensions),
-                        properties = combine(it.properties, schemaProperty.properties)
-                            .mapKeys { (name, _) ->
-                                val propertyName = withoutOptionality(name)
-                                if (propertyName in requiredFields) propertyName else name
-                            }
-                    )
-                }
-            }
-        }.map { (componentName, schemaProperty) ->
-            toJSONObjectPattern(schemaProperty.properties, "(${componentName})", schemaProperty.extensions)
+        val (deepListOfAllOfs, allDiscriminators) = resolveDeepAllOfs(
+            schema = schema,
+            discriminatorDetails = DiscriminatorDetails(),
+            typeStack = emptySet(),
+            topLevel = true,
+            collectorContext = collectorContext,
+            selectedDiscriminator = selectedDiscriminator
+        )
+        val schemaProperties = allDiscriminators.explode().map { discriminator ->
+            composePropertiesIntoASchemaProperty(
+                schemas = deepListOfAllOfs + discriminator.schemas,
+                discriminator = discriminator,
+                implicitDiscriminatorProperty = implicitDiscriminatorProperty,
+                aliasName = patternName,
+                typeStack = typeStack,
+                extensions = schema.extensions
+            )
         }
+
+        val oneOfPatterns = buildPatternsFromAllOfOneOfBranches(
+            allOfSchemas = deepListOfAllOfs,
+            patternName = patternName,
+            enclosingDiscriminator = selectedDiscriminatorDeclaration,
+            typeStack = typeStack,
+            schemaExtensions = schema.extensions
+        )
 
         return when {
-            oneOfs.isNotEmpty() -> {
-                oneOfs.toPatternOrAny(typeAlias = "($patternName)")
+            oneOfPatterns.isNotEmpty() -> {
+                oneOfPatterns.toPatternOrAny(typeAlias = "($patternName)")
             }
             allDiscriminators.isNotEmpty() -> {
-                createDiscriminatorPattern(schema, schemaProperties, allDiscriminators, patternName)
+                createDiscriminatorPattern(
+                    mapping = selectedDiscriminator?.mapping.orEmpty(),
+                    properties = schemaProperties,
+                    discriminators = allDiscriminators,
+                    aliasName = patternName
+                )
             }
             else -> {
                 createObjectPattern(schemaProperties, patternName)
@@ -3124,6 +3211,109 @@ class OpenApiSpecification(
             annotateAllOfPattern(it, schema, patternName)
         }.let {
             cacheComponentPattern(patternName, it)
+        }
+    }
+
+    private fun buildPatternsFromAllOfOneOfBranches(
+        allOfSchemas: List<DeepAllOfSchema>,
+        patternName: String,
+        enclosingDiscriminator: DiscriminatorDeclaration?,
+        typeStack: List<String>,
+        schemaExtensions: MutableMap<String, Any>?
+    ): List<JSONObjectPattern> {
+        return allOfSchemas.filter {
+            it.schema.oneOf != null
+        }.flatMap { (oneOfConstituent, _, context) ->
+            oneOfConstituent.oneOf.flatMapIndexed { index, branch ->
+                buildPatternsForOneOfBranch(
+                    branchSchema = branch,
+                    oneOfIndex = index,
+                    oneOfSchema = oneOfConstituent,
+                    allOfSchemas = allOfSchemas,
+                    patternName = patternName,
+                    enclosingDiscriminator = enclosingDiscriminator,
+                    typeStack = typeStack,
+                    schemaExtensions = schemaExtensions,
+                    oneOfContext = context
+                )
+            }
+        }
+    }
+
+    private fun buildPatternsForOneOfBranch(
+        branchSchema: Schema<Any>,
+        oneOfIndex: Int,
+        oneOfSchema: Schema<*>,
+        allOfSchemas: List<DeepAllOfSchema>,
+        patternName: String,
+        enclosingDiscriminator: DiscriminatorDeclaration?,
+        typeStack: List<String>,
+        schemaExtensions: MutableMap<String, Any>?,
+        oneOfContext: CollectorContext
+    ): List<JSONObjectPattern> {
+        val resolvedBranch = resolveSchemaIfRef(
+            schema = branchSchema,
+            patternName = patternName,
+            collectorContext = oneOfContext.at("oneOf").at(oneOfIndex)
+        )
+
+        val branchDeclarations = listOfNotNull(element = enclosingDiscriminator) +
+                collectDiscriminatorDeclarationsFromSchemaAndAllOfs(
+                    resolvedBranch
+                        .resolvedSchema,
+                    resolvedBranch.collectorContext
+                )
+        val selectedBranchDeclaration = selectDiscriminatorFrom(branchDeclarations)
+        val branchDiscriminatorDetails = discriminatorDetailsForSchemaBranch(
+            oneOfSchema = oneOfSchema,
+            discriminatorDeclaration = selectedBranchDeclaration,
+            branchComponentName = resolvedBranch.componentName
+        )
+
+        val branchSchemas = resolveDeepAllOfs(
+            schema = resolvedBranch.resolvedSchema,
+            discriminatorDetails = DiscriminatorDetails(),
+            typeStack = emptySet(),
+            topLevel = false,
+            collectorContext = resolvedBranch.collectorContext
+        ).first + allOfSchemas
+
+        return branchDiscriminatorDetails.map { discriminatorDetails ->
+            val properties = composePropertiesIntoASchemaProperty(
+                schemas = branchSchemas,
+                discriminator = discriminatorDetails,
+                implicitDiscriminatorProperty = null,
+                aliasName = resolvedBranch.componentName,
+                typeStack = typeStack,
+                extensions = schemaExtensions
+            )
+            toJSONObjectPattern(
+                properties.properties,
+                "(${resolvedBranch.componentName})",
+                properties.extensions
+            )
+        }
+    }
+
+    private fun discriminatorDetailsForSchemaBranch(
+        oneOfSchema: Schema<*>,
+        discriminatorDeclaration: DiscriminatorDeclaration?,
+        branchComponentName: String
+    ): List<DiscriminatorDetails> {
+        val discriminator = discriminatorDeclaration?.discriminator ?: return listOf(DiscriminatorDetails())
+
+        return discriminatorMappingsFrom(
+            discriminator = discriminator,
+            schemaList = oneOfSchema.oneOf,
+            collectorContext = discriminatorDeclaration.context
+        ).filterValues {
+            componentNameFromReference(it) == branchComponentName
+        }.map { (value, _) ->
+            DiscriminatorDetails.forMapping(
+                propertyName = discriminator.propertyName,
+                discriminatorValue = value,
+                schemaName = branchComponentName
+            )
         }
     }
 
@@ -3165,7 +3355,7 @@ class OpenApiSpecification(
         return singleOrNull() ?: AnyPattern(this, typeAlias = typeAlias, extensions = emptyMap())
     }
 
-    private fun createDiscriminatorPattern(schema: Schema<*>, properties: List<SchemaProperty>, discriminators: DiscriminatorDetails, aliasName: String): AnyPattern {
+    private fun createDiscriminatorPattern(mapping: Map<String, String>, properties: List<SchemaProperty>, discriminators: DiscriminatorDetails, aliasName: String): AnyPattern {
         val patterns = properties.zip(discriminators.schemaNames).map { (prop, schemaName) ->
             toJSONObjectPattern(prop.properties, "($schemaName)", prop.extensions)
         }
@@ -3173,7 +3363,7 @@ class OpenApiSpecification(
         val discriminatorObj = Discriminator.create(
             discriminators.key,
             discriminators.values.toSet(),
-            schema.discriminator?.mapping.orEmpty()
+            mapping
         )
 
         return AnyPattern(pattern = patterns, discriminator = discriminatorObj, typeAlias = "($aliasName)")
@@ -3188,73 +3378,248 @@ class OpenApiSpecification(
     }
 
     private fun handleOneOf(schema: Schema<*>, typeStack: List<String>, patternName: String, collectorContext: CollectorContext): Pattern {
+        val discriminatorProperty = schema.discriminator?.propertyName
         val oneOfContext = collectorContext.at("oneOf")
-        val candidatePatterns = schema.oneOf.withIndex().mapNotNull { (index, schema) ->
-            val oneOfIndexContext = oneOfContext.at(index)
-            if (nullableEmptyObject(schema)) return@mapNotNull null
-            toSpecmaticPattern(schema = schema, typeStack = typeStack, collectorContext = oneOfIndexContext)
-        }
-
-        val nullable = if (schema.oneOf.any { nullableEmptyObject(it) }) listOf(NullPattern) else emptyList()
-        val finalDiscriminatorMappings = discriminatorMappingsFrom(
+        reportConflictingBranchDiscriminators(schema, schema.oneOf, collectorContext.at("oneOf"), collectorContext)
+        val discriminatorMappings = discriminatorMappingsFrom(
             discriminator = schema.discriminator,
             schemaList = schema.oneOf,
             collectorContext = collectorContext
         )
+        val candidatePatterns = schema.oneOf.withIndex().mapNotNull { (index, schema) ->
+            val oneOfIndexContext = oneOfContext.at(index)
+            if (nullableEmptyObject(schema)) return@mapNotNull null
+            val candidate = toSpecmaticPattern(schema = schema, typeStack = typeStack, collectorContext = oneOfIndexContext)
+
+            if (discriminatorProperty == null) candidate
+            else {
+                recoverBranchDiscriminatorAliases(
+                    branch = schema,
+                    candidate = candidate,
+                    propertyName = discriminatorProperty,
+                    mappings = discriminatorMappings,
+                    typeStack = typeStack,
+                    context = oneOfIndexContext
+                )
+            }
+        }
+
+        val nullable = if (schema.oneOf.any { nullableEmptyObject(it) }) listOf(NullPattern) else emptyList()
+        validateDiscriminatorMappingValues(schema.discriminator, discriminatorMappings, candidatePatterns, collectorContext)
 
         return AnyPattern(
             candidatePatterns.plus(nullable),
             typeAlias = "(${patternName})",
             discriminator = Discriminator.create(
                 discriminatorProperty = schema.discriminator?.propertyName,
-                discriminatorValues = finalDiscriminatorMappings.keys.toSet(),
-                mapping = finalDiscriminatorMappings,
+                discriminatorValues = discriminatorMappings.keys.toSet(),
+                mapping = discriminatorMappings,
             ),
         ).let {
             cacheComponentPattern(patternName, it)
         }
     }
 
-    private fun handleAnyOf(schema: Schema<*>, typeStack: List<String>, patternName: String, collectorContext: CollectorContext): Pattern {
-        val anyOfContext = collectorContext.at("anyOf")
-        val candidatePatterns = schema.anyOf.mapIndexed { index, subSchema ->
-            val anyOfIndexContext = anyOfContext.at(index)
-            toSpecmaticPattern(schema = subSchema, typeStack = typeStack, collectorContext = anyOfIndexContext)
-        }
+    private fun recoverBranchDiscriminatorAliases(
+        branch: Schema<Any>,
+        candidate: Pattern,
+        propertyName: String,
+        mappings: Map<String, String>,
+        typeStack: List<String>,
+        context: CollectorContext
+    ): Pattern {
+        if (branch.`$ref` == null) return candidate
 
-        val finalDiscriminatorMappings = discriminatorMappingsFrom(
+        val resolver = Resolver(newPatterns = patterns)
+        if (candidate is DeferredPattern && !resolver.hasPattern(candidate.pattern)) return candidate
+        val branchPattern = resolvedHop(candidate, resolver) as? JSONObjectPattern ?: return candidate
+        val propertyKey = branchPattern.pattern.keys.find { withoutOptionality(it) == propertyName } ?: return candidate
+        val synthesizedDiscriminator = branchPattern.pattern.getValue(propertyKey) as? ExactValuePattern ?: return candidate
+        if (!synthesizedDiscriminator.discriminator) return candidate
+
+        val resolvedBranch = resolveSchemaIfRef(branch, collectorContext = context)
+        val mappedAliases = mappings.filterValues { componentNameFromReference(it) == resolvedBranch.componentName }.keys
+        if (mappedAliases.isEmpty() || mappedAliases.all { StringValue(it) == synthesizedDiscriminator.pattern }) return candidate
+
+        val originalPropertyPatterns = originalDiscriminatorPropertyPatterns(resolvedBranch, propertyName, typeStack)
+        val allowedAliases = mappedAliases.filter { alias ->
+            originalPropertyPatterns.all { propertyPattern ->
+                propertyPattern.matches(StringValue(alias), resolver).isSuccess()
+            }
+        }
+        if (allowedAliases.isEmpty()) return candidate
+
+        val recoveredDiscriminator = EnumPattern(values = allowedAliases.map(::StringValue))
+        return branchPattern.copy(
+            typeAlias = "(${resolvedBranch.componentName})",
+            pattern = branchPattern.pattern + (propertyKey to recoveredDiscriminator)
+        )
+    }
+
+    private fun originalDiscriminatorPropertyPatterns(
+        branch: ResolvedRef,
+        propertyName: String,
+        typeStack: List<String>
+    ): List<Pattern> {
+        val branchSchemas = resolveDeepAllOfs(
+            schema = branch.resolvedSchema,
+            discriminatorDetails = DiscriminatorDetails(),
+            typeStack = emptySet(),
+            topLevel = false,
+            collectorContext = branch.collectorContext
+        ).first
+
+        return branchSchemas.mapNotNull { constituent ->
+            val propertySchema = constituent.schema.properties?.get(propertyName) ?: return@mapNotNull null
+            toSpecmaticPattern(
+                schema = propertySchema,
+                typeStack = typeStack,
+                collectorContext = constituent.collectorContext.at("properties").at(propertyName)
+            )
+        }
+    }
+
+    private fun handleAnyOf(schema: Schema<*>, typeStack: List<String>, patternName: String, collectorContext: CollectorContext): Pattern {
+        val discriminatorProperty = schema.discriminator?.propertyName
+        val anyOfContext = collectorContext.at("anyOf")
+        reportConflictingBranchDiscriminators(schema, schema.anyOf, collectorContext.at("anyOf"), collectorContext)
+        val discriminatorMappings = discriminatorMappingsFrom(
             discriminator = schema.discriminator,
             schemaList = schema.anyOf,
             collectorContext = collectorContext
         )
+        val candidatePatterns = schema.anyOf.mapIndexed { index, subSchema ->
+            val anyOfIndexContext = anyOfContext.at(index)
+            val candidate = toSpecmaticPattern(schema = subSchema, typeStack = typeStack, collectorContext = anyOfIndexContext)
+
+            if (discriminatorProperty == null) candidate
+            else {
+                recoverBranchDiscriminatorAliases(
+                    branch = subSchema,
+                    candidate = candidate,
+                    propertyName = discriminatorProperty,
+                    mappings = discriminatorMappings,
+                    typeStack = typeStack,
+                    context = anyOfIndexContext
+                )
+            }
+        }
+
+        validateDiscriminatorMappingValues(schema.discriminator, discriminatorMappings, candidatePatterns, collectorContext)
 
         return AnyOfPattern(
             pattern = ensureAllObjectPatternsHaveAdditionalProperties(candidatePatterns),
             typeAlias = "($patternName)",
             discriminator = Discriminator.create(
                 discriminatorProperty = schema.discriminator?.propertyName,
-                discriminatorValues = finalDiscriminatorMappings.keys.toSet(),
-                mapping = finalDiscriminatorMappings,
+                discriminatorValues = discriminatorMappings.keys.toSet(),
+                mapping = discriminatorMappings,
             ),
         ).let {
             cacheComponentPattern(patternName, it)
         }
     }
 
+    private fun reportConflictingBranchDiscriminators(
+        schema: Schema<*>,
+        branches: List<Schema<Any>>,
+        branchContext: CollectorContext,
+        collectorContext: CollectorContext
+    ) {
+        val rootLevelDiscriminatorDeclaration = schema.discriminator?.let {
+            DiscriminatorDeclaration(it, collectorContext)
+        } ?: return
+
+        branches.forEachIndexed { index, branch ->
+            val branchLevelDiscriminatorDeclarations =
+                collectDiscriminatorDeclarationsFromSchemaAndAllOfs(branch, branchContext.at(index))
+
+            val explicitBranchDeclarations = branchLevelDiscriminatorDeclarations.filter {
+                !it.discriminator.mapping.isNullOrEmpty()
+            }
+            if (rootLevelDiscriminatorDeclaration.discriminator.mapping.isNullOrEmpty() && explicitBranchDeclarations.isNotEmpty()) {
+                explicitBranchDeclarations.forEach { declaration ->
+                    declaration.context.at("discriminator").record(
+                        isWarning = lenientMode,
+                        ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
+                        message = "Conflicting discriminator declarations: enclosing declaration at ${collectorContext.pathOrRoot} " +
+                            "uses implicit values for property ${rootLevelDiscriminatorDeclaration.discriminator.propertyName}, " +
+                            "while branch declaration at ${declaration.context.pathOrRoot} uses explicit mappings " +
+                            "${declaration.discriminator.mapping} for property ${declaration.discriminator.propertyName}. " +
+                            "In lenient mode, retaining the enclosing declaration for now; explicit branch mappings are not applied."
+                    )
+                }
+                return@forEachIndexed
+            }
+
+            selectDiscriminatorFrom(
+                listOf(rootLevelDiscriminatorDeclaration) + branchLevelDiscriminatorDeclarations
+            )
+        }
+    }
+
+    private fun validateDiscriminatorMappingValues(
+        discriminator: OpenApiDiscriminator?,
+        mappings: Map<String, String>,
+        candidatePatterns: List<Pattern>,
+        collectorContext: CollectorContext
+    ) {
+        val propertyName = discriminator?.propertyName ?: return
+        val resolver = Resolver(newPatterns = patterns)
+        val objectPatterns = candidatePatterns.map { resolvedHop(it, resolver) }.filterIsInstance<JSONObjectPattern>()
+
+        mappings.forEach { (value, reference) ->
+            val componentName = componentNameFromReference(reference)
+
+            objectPatterns.filter { it.typeAlias == "($componentName)" }.forEach patternLoop@ { pattern ->
+                if (propertyName !in pattern.pattern && "$propertyName?" !in pattern.pattern) {
+                    collectorContext.at("discriminator").at("mapping").at(value).record(
+                        message = """Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value". In lenient mode, keeping the schema unchanged.""",
+                        isWarning = lenientMode
+                    )
+                    return@patternLoop
+                }
+
+                val failure = when (
+                    val result = pattern.updateWithDiscriminatorValue(
+                        discriminatorPropertyName = propertyName,
+                        discriminatorValue = value,
+                        resolver = resolver
+                    )
+                ) {
+                    is HasValue -> null
+                    is HasFailure -> result.failure
+                    is HasException -> result.toHasFailure().failure
+                }
+                if (failure != null) {
+                    collectorContext.at("discriminator").at("mapping").at(value).record(
+                        isWarning = lenientMode,
+                        ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
+                        message = """Discriminator mapping value "$value" violates the schema for property "$propertyName" in "$componentName": ${failure.reportString()}"""
+                    )
+                }
+            }
+        }
+    }
+
     private fun discriminatorMappingsFrom(
-        discriminator: io.swagger.v3.oas.models.media.Discriminator?,
+        discriminator: OpenApiDiscriminator?,
         schemaList: List<Schema<Any>>,
         collectorContext: CollectorContext
     ): Map<String, String> {
-        if(discriminator == null) return emptyMap()
+        if (discriminator == null) return emptyMap()
 
-        val impliedDiscriminatorMappings = schemaList.impliedDiscriminatorMappings()
-        val explicitDiscriminatorMappings = discriminator.mapping.orEmpty()
+        val explicitMappings = discriminator.mapping.orEmpty()
+        val explicitlyMappedSchemas = explicitMappings.values.toSet()
 
-        val finalDiscriminatorMappings = explicitDiscriminatorMappings.plus(impliedDiscriminatorMappings)
-        validateMappings(finalDiscriminatorMappings, collectorContext)
+        val implicitMappings = schemaList.impliedDiscriminatorMappings().filterValues { schemaRef ->
+            schemaRef !in explicitlyMappedSchemas
+        }
 
-        return finalDiscriminatorMappings
+        val mappings = implicitMappings + explicitMappings
+        validateMappings(mappings, collectorContext)
+
+        return mappings
     }
 
     private fun validateMappings(mappings: Map<String, String>, collectorContext: CollectorContext) {
@@ -3682,7 +4047,8 @@ class OpenApiSpecification(
         typeStack: List<String>,
         discriminatorDetails: DiscriminatorDetails = DiscriminatorDetails(),
         collectorContext: CollectorContext,
-        requiredFieldPropertyNames: Set<String> = schema.properties.orEmpty().keys
+        requiredFieldPropertyNames: Set<String> = schema.properties.orEmpty().keys,
+        implicitDiscriminatorProperty: String? = schema.discriminator?.propertyName
     ): Map<String, Pattern> {
         val propertiesContext = collectorContext.at("properties")
         val fixedRequiredFields = requiredFields.map { field ->
@@ -3701,15 +4067,23 @@ class OpenApiSpecification(
             )
             val discriminatorPattern = when {
                 discriminatorDetails.hasValueForKey(propertyName) -> discriminatorDetails.valueFor(propertyName)
-                schema.discriminator?.propertyName == propertyName -> ExactValuePattern(StringValue(patternName), discriminator = true)
+                implicitDiscriminatorProperty == propertyName -> ExactValuePattern(StringValue(patternName), discriminator = true)
                 else -> null
             }
 
             if (discriminatorPattern != null) {
                 val resolver = Resolver(newPatterns = patterns)
                 val discriminatorValue = discriminatorPattern.generate(resolver)
-                if (propertyPattern.matches(discriminatorValue, resolver).isSuccess())
+                val matchResult = propertyPattern.matches(discriminatorValue, resolver)
+                if (matchResult.isSuccess())
                     return@map propertyName to discriminatorPattern
+                else if (discriminatorDetails.hasValueForKey(propertyName)) {
+                    propertyContext.record(
+                        isWarning = lenientMode,
+                        ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
+                        message = """Discriminator value ${discriminatorValue.displayableValue()} violates the schema for property "$propertyName": ${matchResult.reportString()}. Keeping the original property pattern."""
+                    )
+                }
             }
 
             val optional = !fixedRequiredFields.contains(propertyName)

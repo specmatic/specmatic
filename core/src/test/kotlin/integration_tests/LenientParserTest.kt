@@ -14,6 +14,7 @@ import io.specmatic.core.pattern.resolvedHop
 import io.specmatic.core.utilities.yamlMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Named
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInfo
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.params.ParameterizedTest
@@ -3216,11 +3217,8 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(2);totalViolations(2) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1);totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.oneOf[0].\$ref") {
-                        toContainViolation(OpenApiLintViolations.UNRESOLVED_REFERENCE)
-                    }
-                    assert("paths./test.get.responses.200.content.application/json.schema.discriminator.mapping.MissingOne") {
                         toContainViolation(OpenApiLintViolations.UNRESOLVED_REFERENCE)
                     }
                 },
@@ -3242,11 +3240,8 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(2);totalViolations(2) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1);totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.anyOf[0].\$ref") {
-                        toContainViolation(OpenApiLintViolations.UNRESOLVED_REFERENCE)
-                    }
-                    assert("paths./test.get.responses.200.content.application/json.schema.discriminator.mapping.MissingAny") {
                         toContainViolation(OpenApiLintViolations.UNRESOLVED_REFERENCE)
                     }
                 },

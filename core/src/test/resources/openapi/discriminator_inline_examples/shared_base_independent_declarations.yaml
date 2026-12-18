@@ -1,0 +1,75 @@
+openapi: 3.0.3
+info:
+  title: Shared base with independent enclosing discriminators
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: Dog
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DogPet'
+  /cats:
+    get:
+      responses:
+        '200':
+          description: Cat
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatPet'
+  /base:
+    get:
+      responses:
+        '200':
+          description: Standalone base
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirstBase'
+components:
+  schemas:
+    DogPet:
+      allOf:
+        - $ref: '#/components/schemas/FirstBase'
+      discriminator:
+        propertyName: petType
+        mapping:
+          DOG: '#/components/schemas/Dog'
+    CatPet:
+      allOf:
+        - $ref: '#/components/schemas/FirstBase'
+      discriminator:
+        propertyName: petType
+        mapping:
+          CAT: '#/components/schemas/Cat'
+    FirstBase:
+      allOf:
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            petType:
+              type: string
+      discriminator:
+        propertyName: petType
+    Dog:
+      type: object
+      required: [petType, breed]
+      properties:
+        petType:
+          type: string
+        breed:
+          type: string
+    Cat:
+      type: object
+      required: [petType, furColour]
+      properties:
+        petType:
+          type: string
+        furColour:
+          type: string
