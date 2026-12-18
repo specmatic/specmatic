@@ -12093,6 +12093,24 @@ paths:
         }
     }
 
+    @Test
+    fun `checkSpecValidity defers parser warning reporting to specification loading`(@TempDir tempDir: File) {
+        val source = """
+        openapi: 3.0.1
+        info: { title: API }
+        paths: {}
+        """.trimIndent()
+        val openApiFile = tempDir.resolve("warnings.yaml").apply { writeText(source) }
+
+        val (output, _) = captureStandardOutput {
+            OpenApiSpecification.checkSpecValidity(openApiFile.canonicalPath, lenientMode = true)
+            OpenApiSpecification.fromYAML(source, openApiFile.canonicalPath, lenientMode = true).toFeature()
+        }
+
+        assertThat(output.split("WARNING: The OpenAPI file ").size - 1).isEqualTo(1)
+        assertThat(output).contains("info.version")
+    }
+
     @ParameterizedTest(name = "OpenAPI version {0}")
     @MethodSource("componentsPathItemsOpenApiVersions")
     fun `checkSpecValidity should accept components pathItems references`(openApiVersion: String, @TempDir tempDir: File) {

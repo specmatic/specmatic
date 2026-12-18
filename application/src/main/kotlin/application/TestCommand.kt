@@ -56,6 +56,7 @@ class TestCommand(
     @field:ArgGroup(exclusive = false, heading = "%nInsights reporting options:%n")
     val insightsReportOptions: InsightsReportOptionsWithConfig = InsightsReportOptionsWithConfig(),
     private val agentMode: Boolean = false,
+    private val lenientMode: () -> Boolean = { false },
 ) : Callable<Int> {
     @CommandLine.Parameters(arity = "0..*", description = ["Contract file paths"])
     var contractPaths: List<String>? = null
@@ -126,9 +127,6 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
         required = false
     )
     var useCurrentBranchForCentralRepo: Boolean? = null
-
-    @Option(names = ["--lenient"], description = ["Parse the OpenAPI Specification with leniency"], required = false)
-    var lenientMode: Boolean = false
 
     @Spec
     lateinit var commandSpec: CommandSpec
@@ -239,7 +237,7 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
 
         val settings = ContractTestSettings(
             strictMode = strictMode,
-            lenientMode = lenientMode,
+            lenientMode = lenientMode(),
             otherArguments = otherArguments,
             reportBaseDirectory = resolvedJunitReportDir(),
             filter = filter.takeIf(::isNotNullOrBlank),

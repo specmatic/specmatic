@@ -3,6 +3,7 @@ package application.backwardCompatibility
 import io.specmatic.reporter.parsing.jacksonJsonMapper
 import io.specmatic.reporter.parsing.jacksonYamlMapper
 import io.specmatic.conversions.OpenApiSpecification
+import io.specmatic.conversions.diagnostics.SpecificationDiagnosticHandler
 import io.specmatic.core.*
 import io.specmatic.core.log.logger
 import io.specmatic.core.utilities.cleanBOM
@@ -106,8 +107,7 @@ class BackwardCompatibilityCheckCommandV2(options: BackwardCompatibilityCheckOpt
     }
 
     override fun getFeatureFromSpecPath(path: String): Feature {
-        val (feature, result) = parseOpenApiFeature(path)
-        if (result is Result.Failure && !result.isPartial) result.throwOnFailure()
+        val (feature, _) = parseOpenApiFeature(path)
         return feature.withRepositoryRelativeSpecificationPath(path)
     }
 
@@ -133,7 +133,9 @@ class BackwardCompatibilityCheckCommandV2(options: BackwardCompatibilityCheckOpt
         )
 
         parseLogger.disableInfoLogging()
-        return specification.toFeatureLenient()
+        val (feature, diagnostics) = specification.toFeatureLenient()
+        SpecificationDiagnosticHandler.handle(diagnostics, lenientMode = true, logger = parseLogger)
+        return feature to diagnostics
     }
 
     private fun Feature.withRepositoryRelativeSpecificationPath(path: String): Feature {

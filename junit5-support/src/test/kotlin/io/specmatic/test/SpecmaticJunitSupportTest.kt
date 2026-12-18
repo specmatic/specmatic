@@ -1078,23 +1078,20 @@ paths:
     }
 
     @Test
-    fun `loadTestScenarios should filter invalid examples in lenient mode and return validation result`() {
+    fun `loadTestScenarios rejects invalid examples`() {
         val specFile = File("src/test/resources/invalid_example/openapi.yaml")
         val specmaticConfig = SpecmaticConfigV1V2Common().withTestModes(strictMode = null, lenientMode = true)
-        val loaded = SpecmaticJUnitSupport().loadTestScenarios(
-            path = specFile.canonicalPath,
-            filterName = null,
-            filterNotName = null,
-            specmaticConfig = specmaticConfig,
-            filter = ScenarioMetadataFilter.from("")
-        )
+        val exception = assertThrows<ContractException> {
+            SpecmaticJUnitSupport().loadTestScenarios(
+                path = specFile.canonicalPath,
+                filterName = null,
+                filterNotName = null,
+                specmaticConfig = specmaticConfig,
+                filter = ScenarioMetadataFilter.from("")
+            )
+        }
 
-        val testDescriptions = loaded.scenarios.executedTestDescriptions()
-        assertThat(loaded.exampleValidationResult).isInstanceOf(Result.Failure::class.java)
-        assertThat(loaded.exampleValidationResult.reportString()).contains("invalid_test_GET_200.json").contains("Error loading example")
-        assertThat(testDescriptions).anyMatch { it.contains("POST /test -> 201") }
-        assertThat(testDescriptions).noneMatch { it.contains("invalid_test_GET_200") }
-        assertThat(testDescriptions).anyMatch { it.contains("GET /test -> 200") }
+        assertThat(exception.report()).contains("invalid_test_GET_200.json")
     }
 
     @Test
@@ -1115,7 +1112,7 @@ paths:
     }
 
     @Test
-    fun `contractTest should send example validation errors to coverage hooks`() {
+    fun `contractTest reports example validation failures`() {
         val specFile = File("src/test/resources/invalid_example/openapi.yaml")
         val listener = RecordingExampleErrorsListener()
         SpecmaticJUnitSupport.settingsStaging.set(
@@ -1133,13 +1130,12 @@ paths:
         )
 
         try {
-            SpecmaticJUnitSupport().contractTest().toList()
-            assertThat(listener.exampleErrorsCalls).hasSize(1)
-            val resultsBySpec = listener.exampleErrorsCalls.single()
-            assertThat(resultsBySpec).containsKey(specFile.canonicalPath)
-            val result = resultsBySpec.getValue(specFile.canonicalPath)
-            assertThat(result).isInstanceOf(Result.Failure::class.java)
-            assertThat(result.reportString()).contains("invalid_test_GET_200.json").contains("Error loading example")
+            val dynamicTests = SpecmaticJUnitSupport().contractTest().toList()
+            assertThat(dynamicTests).hasSize(1)
+
+            val failure = assertThrows<Throwable> { dynamicTests.single().executable.execute() }
+            assertThat(failure).hasMessageContaining("invalid_test_GET_200.json")
+            assertThat(listener.exampleErrorsCalls).isEmpty()
         } finally {
             SpecmaticJUnitSupport.settingsStaging.remove()
         }

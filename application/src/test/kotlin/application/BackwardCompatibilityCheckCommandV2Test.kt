@@ -1015,18 +1015,18 @@ class BackwardCompatibilityCheckCommandV2Test {
             "true, false, newer-load-error.stdout",
             "false, true, older-load-error.stdout",
         )
-        fun `labels load diagnostics with the side and branch`(oldSpecIncludesNull: Boolean, newSpecIncludesNull: Boolean, snapshotName: String) {
+        fun `identifies the specification that failed validation`(oldSpecIncludesNull: Boolean, newSpecIncludesNull: Boolean, snapshotName: String) {
             val (output, exitCode, spec) = runChange(
                 oldSpec = specWithNullableEnum("Old", includeNull = oldSpecIncludesNull),
                 newSpec = specWithNullableEnum("New", includeNull = newSpecIncludesNull),
             )
 
-            assertThat(exitCode).isEqualTo(0)
+            assertThat(exitCode).isEqualTo(1)
             assertFullStdout(output, snapshotName, spec.canonicalFile.invariantSeparatorsPath)
         }
 
         @Test
-        fun `logs partial load diagnostics and continues compatibility checks`() {
+        fun `reports warnings once and continues compatibility checks`() {
             val (output, exitCode, spec) = runChange(
                 oldSpec = specWithInvalidAdditionalProperties("Old"),
                 newSpec = specWithInvalidAdditionalProperties("New"),
@@ -1034,6 +1034,17 @@ class BackwardCompatibilityCheckCommandV2Test {
 
             assertThat(exitCode).isEqualTo(0)
             assertFullStdout(output, "load-warnings.stdout", spec.canonicalFile.invariantSeparatorsPath)
+        }
+
+        @Test
+        fun `reports warnings before rejecting errors`() {
+            val (output, exitCode, spec) = runChange(
+                oldSpec = specWithNullableEnum("Old", includeNull = false),
+                newSpec = specWithInvalidAdditionalProperties("New"),
+            )
+
+            assertThat(exitCode).isEqualTo(1)
+            assertFullStdout(output, "mixed-load-diagnostics.stdout", spec.canonicalFile.invariantSeparatorsPath)
         }
 
         @Test

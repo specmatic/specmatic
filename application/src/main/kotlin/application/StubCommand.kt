@@ -61,7 +61,8 @@ class StubCommand(
     private val shutdownHookRegistrar: ShutdownRegistrar = SpecmaticLifecycle.shutdownRegistrar,
     val agentMode: Boolean = false,
     @field:ArgGroup(exclusive = false, heading = "%nInsights reporting options:%n")
-    val insightsReportOptions: InsightsReportOptionsWithConfig = InsightsReportOptionsWithConfig()
+    val insightsReportOptions: InsightsReportOptionsWithConfig = InsightsReportOptionsWithConfig(),
+    private val lenientMode: () -> Boolean? = { null },
 ) : SpecmaticMockRunner {
     var httpStub: HttpStub? = null
 
@@ -151,9 +152,6 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
         required = false
     )
     var useCurrentBranchForCentralRepo: Boolean? = null
-
-    @Option(names = ["--lenient"], description = ["Parse the OpenAPI Specification with leniency"], required = false)
-    var lenientMode: Boolean? = null
 
 
     private var contractSources: List<ContractPathData> = emptyList()
@@ -254,11 +252,11 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
                     specmaticConfig.contractStubPathData(matchBranchEnabled).filter {
                         isSupportedAPISpecification(it.path)
                     }.map {
-                        it.copy(lenientMode = lenientMode)
+                        it.copy(lenientMode = lenientMode())
                     }
                 }
                 else -> contractPaths.map {
-                    ContractPathData("", it, lenientMode = lenientMode)
+                    ContractPathData("", it, lenientMode = lenientMode())
                 }
             }
             contractPaths = contractSources.map { it.path }

@@ -233,7 +233,6 @@ internal class TestCommandTest {
 
             // -------- execution modes --------
             TestCommandCase("--strict", null, { it.strictMode }, true),
-            TestCommandCase("--lenient", null, { it.lenientMode }, true),
             TestCommandCase("--match-branch", null, { it.otherArguments?.useCurrentBranchForCentralRepo }, true),
             TestCommandCase("--debug", null, { logger is ThreadSafeLog && (logger as ThreadSafeLog).logger is Verbose }, true),
 
