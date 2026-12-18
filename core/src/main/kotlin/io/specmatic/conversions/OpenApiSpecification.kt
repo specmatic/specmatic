@@ -3196,17 +3196,19 @@ class OpenApiSpecification(
         }
 
         val nullable = if (schema.oneOf.any { nullableEmptyObject(it) }) listOf(NullPattern) else emptyList()
-        val impliedDiscriminatorMappings = schema.oneOf.impliedDiscriminatorMappings()
-        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings)
-        validateMappings(finalDiscriminatorMappings, collectorContext)
+        val finalDiscriminatorMappings = discriminatorMappingsFrom(
+            discriminator = schema.discriminator,
+            schemaList = schema.oneOf,
+            collectorContext = collectorContext
+        )
 
         return AnyPattern(
             candidatePatterns.plus(nullable),
             typeAlias = "(${patternName})",
             discriminator = Discriminator.create(
-                schema.discriminator?.propertyName,
-                finalDiscriminatorMappings.keys.toSet(),
-                finalDiscriminatorMappings,
+                discriminatorProperty = schema.discriminator?.propertyName,
+                discriminatorValues = finalDiscriminatorMappings.keys.toSet(),
+                mapping = finalDiscriminatorMappings,
             ),
         ).let {
             cacheComponentPattern(patternName, it)
@@ -3220,21 +3222,39 @@ class OpenApiSpecification(
             toSpecmaticPattern(schema = subSchema, typeStack = typeStack, collectorContext = anyOfIndexContext)
         }
 
-        val impliedDiscriminatorMappings = schema.anyOf.impliedDiscriminatorMappings()
-        val finalDiscriminatorMappings = schema.discriminator?.mapping.orEmpty().plus(impliedDiscriminatorMappings)
-        validateMappings(finalDiscriminatorMappings, collectorContext)
+        val finalDiscriminatorMappings = discriminatorMappingsFrom(
+            discriminator = schema.discriminator,
+            schemaList = schema.anyOf,
+            collectorContext = collectorContext
+        )
 
         return AnyOfPattern(
             pattern = ensureAllObjectPatternsHaveAdditionalProperties(candidatePatterns),
             typeAlias = "($patternName)",
             discriminator = Discriminator.create(
-                schema.discriminator?.propertyName,
-                finalDiscriminatorMappings.keys.toSet(),
-                finalDiscriminatorMappings,
+                discriminatorProperty = schema.discriminator?.propertyName,
+                discriminatorValues = finalDiscriminatorMappings.keys.toSet(),
+                mapping = finalDiscriminatorMappings,
             ),
         ).let {
             cacheComponentPattern(patternName, it)
         }
+    }
+
+    private fun discriminatorMappingsFrom(
+        discriminator: io.swagger.v3.oas.models.media.Discriminator?,
+        schemaList: List<Schema<Any>>,
+        collectorContext: CollectorContext
+    ): Map<String, String> {
+        if(discriminator == null) return emptyMap()
+
+        val impliedDiscriminatorMappings = schemaList.impliedDiscriminatorMappings()
+        val explicitDiscriminatorMappings = discriminator.mapping.orEmpty()
+
+        val finalDiscriminatorMappings = explicitDiscriminatorMappings.plus(impliedDiscriminatorMappings)
+        validateMappings(finalDiscriminatorMappings, collectorContext)
+
+        return finalDiscriminatorMappings
     }
 
     private fun validateMappings(mappings: Map<String, String>, collectorContext: CollectorContext) {
