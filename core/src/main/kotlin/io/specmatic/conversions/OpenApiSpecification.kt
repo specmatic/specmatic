@@ -3552,8 +3552,15 @@ class OpenApiSpecification(
                 return@forEachIndexed
             }
 
+            val rootMappings = rootLevelDiscriminatorDeclaration.discriminator.mapping.orEmpty()
+            val branchDeclarationsWithSubsetOfRootMappings = branchLevelDiscriminatorDeclarations
+                .filter { !it.discriminator.mapping.isNullOrEmpty() }
+                .filter { it.discriminator.propertyName == rootLevelDiscriminatorDeclaration.discriminator.propertyName }
+                .filter { rootMappings.entries.containsAll(it.discriminator.mapping.orEmpty().entries) }
+                .toSet()
+
             selectDiscriminatorFrom(
-                listOf(rootLevelDiscriminatorDeclaration) + branchLevelDiscriminatorDeclarations
+                listOf(rootLevelDiscriminatorDeclaration) + (branchLevelDiscriminatorDeclarations - branchDeclarationsWithSubsetOfRootMappings)
             )
         }
     }

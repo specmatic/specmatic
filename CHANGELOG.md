@@ -32,8 +32,16 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+### Added
+
+- OpenAPI discriminator parsing now reports `OAS0045` (error in strict mode, warning in lenient mode) when discriminator declarations conflict across `allOf`, `oneOf`, or `anyOf` schemas, when a mapped schema is missing the discriminator property, or when a mapped discriminator value violates the property's schema.
+
 ### Fixed
 
+- Explicit `discriminator.mapping` declarations on `allOf`, `oneOf`, and `anyOf` schemas are no longer overridden by an implicit discriminator (without `mapping`) on a base schema.
+- `oneOf` and `anyOf` schemas now keep all discriminator aliases that map to the same schema (for example, both `CAT` and `TIGER` mapping to `Cat`), and preserve matching discriminator values when generating or fixing `anyOf` payloads.
+- Applying explicit discriminator mappings now keeps the property's existing constraints (such as `enum`), only generating examples for allowed values and rejecting values outside those constraints.
+- Recursive schemas with discriminators now keep all discriminator alternatives during pattern resolution.
 - Contract tests for WSDL services with `schemaResiliencyTests: all` no longer stop with `Premature end of file` after the positive tests. For WSDL operations, `all` now behaves like `positiveOnly`: a WSDL cannot declare the 4xx response a negative test is verified against, so negative SOAP tests are not generated.
 - WSDL mocks whose specification path is configured as a relative path (for example `./contracts/service.wsdl`) now start on the base URL configured for them instead of falling back to the default port 9000.
 

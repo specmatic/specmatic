@@ -80,7 +80,7 @@ class ExampleValidationModuleTest {
     @Test
     fun `should validate inline examples with discriminators on the base and response schemas`() {
         val feature = OpenApiSpecification
-            .fromFile("src/test/resources/openapi/discriminator_inline_examples/pet_discriminators.yaml")
+            .fromFile("src/test/resources/openapi/discriminator_inline_examples/pet_discriminators.yaml", lenientMode = true)
             .toFeature()
 
         val validationResults = exampleValidationModule.validateInlineExamples(feature, feature.inlineNamedStubs)
@@ -93,7 +93,7 @@ class ExampleValidationModuleTest {
     @Test
     fun `should reject inline example when explicit discriminator mapping value is outside the property enum`() {
         val feature = OpenApiSpecification
-            .fromFile("src/test/resources/openapi/discriminator_inline_examples/mapping_value_outside_enum.yaml")
+            .fromFile("src/test/resources/openapi/discriminator_inline_examples/mapping_value_outside_enum.yaml", lenientMode = true)
             .toFeature()
 
         val validationResults = exampleValidationModule.validateInlineExamples(feature, feature.inlineNamedStubs)
