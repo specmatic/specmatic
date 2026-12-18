@@ -45,6 +45,33 @@ internal class AnyOfPatternTest {
     }
 
     @Test
+    fun `should preserve valid discriminator value when fixing anyOf with multiple mappings to the same schema`() {
+        val pattern = AnyOfPattern(
+            pattern = listOf(JSONObjectPattern(
+                mapOf("petType" to StringPattern(), "name" to StringPattern()),
+                typeAlias = "(Cat)"
+            )),
+            discriminator = Discriminator(
+                property = "petType",
+                values = setOf("CAT", "TIGER"),
+                mapping = mapOf("CAT" to "#/components/schemas/Cat", "TIGER" to "#/components/schemas/Cat")
+            )
+        )
+        val example = parsedJSONObject(
+            """
+            {
+              "petType": "TIGER",
+              "name": "Stripes"
+            }
+            """.trimIndent()
+        )
+
+        val fixed = pattern.fixValue(example, resolver)
+
+        assertThat(fixed).isEqualTo(example)
+    }
+
+    @Test
     fun `encompasses ensures old subschemas are covered`() {
         val newPattern = AnyOfPattern(listOf(StringPattern(), NumberPattern()))
         val oldPattern = AnyOfPattern(listOf(StringPattern()))

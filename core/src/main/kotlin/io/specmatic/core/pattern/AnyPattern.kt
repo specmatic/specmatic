@@ -223,7 +223,8 @@ data class AnyPattern(
     private fun resolverForEvaluation(resolver: Resolver, updatedPatterns: List<Pattern>): Resolver {
         val newPatterns = updatedPatterns
             .filter { it.typeAlias != null && it !is DeferredPattern }
-            .associateBy { it.typeAlias.orEmpty() }
+            .groupBy { it.typeAlias.orEmpty() }
+            .mapValues { (_, alternatives) -> alternatives.singleOrNull() ?: AnyPattern(alternatives, discriminator = null) }
 
         return resolver.copy(newPatterns = resolver.newPatterns.plus(newPatterns))
             .updateLookupPath(this.typeAlias)
@@ -369,7 +370,7 @@ data class AnyPattern(
         val nullable = isNullablePattern()
         val negativeTypeResults = pattern.filterNot(::isEmpty).asSequence().map { pattern ->
             try {
-                val discriminatorUpdatedPattern = updatedPatternViaDiscriminatorOrSelf(pattern, resolver)
+                val discriminatorUpdatedPattern = updatedPatternViaDiscriminatorOrSelf(pattern, row, resolver)
                 val rowForInnerPattern = rowForPattern(row, discriminatorUpdatedPattern, resolver, discriminator)
                 val patterns: Sequence<ReturnValue<Pattern>> = pattern.negativeBasedOn(rowForInnerPattern, resolver, config)
                 Pair(patterns, null)
@@ -395,11 +396,16 @@ data class AnyPattern(
         }
     }
 
-    private fun updatedPatternViaDiscriminatorOrSelf(pattern: Pattern, resolver: Resolver): Pattern {
-        return discriminator
-            ?.updatePatternsWithDiscriminator(listOf(pattern), resolver)
-            ?.singleOrNull()
-            ?.withDefault(pattern) { it }
+    private fun updatedPatternViaDiscriminatorOrSelf(pattern: Pattern, row: Row, resolver: Resolver): Pattern {
+        val discriminator = discriminator ?: return pattern
+        val updatedPatterns = discriminator.updatePatternsWithDiscriminator(listOf(pattern), resolver)
+            .listFold().withDefault(listOf(pattern)) { it }
+
+        val example = row.requestBodyJSONExample?.jsonObject as? JSONObjectValue
+        val discriminatorValue = example?.jsonObject?.get(discriminator.property)?.toStringLiteral()
+
+        return discriminatorValue?.let { getDiscriminatorBasedPattern(updatedPatterns, it, resolver) }
+            ?: updatedPatterns.singleOrNull()
             ?: pattern
     }
 

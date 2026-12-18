@@ -13,6 +13,13 @@ private typealias DiscriminatorData = Map<PropertyName, Map<SchemaName, Pair<Sch
 
 data class DeepAllOfSchema(val schema: Schema<*>, val patternName: String?, val collectorContext: CollectorContext)
 data class DiscriminatorDetails(private val discriminatorData: DiscriminatorData = emptyMap()) {
+    companion object {
+        fun forMapping(propertyName: String, discriminatorValue: String, schemaName: String): DiscriminatorDetails =
+            DiscriminatorDetails(
+                mapOf(propertyName to mapOf(discriminatorValue to (schemaName to emptyList())))
+            )
+    }
+
     fun isNotEmpty(): Boolean {
         return discriminatorData.isNotEmpty()
     }

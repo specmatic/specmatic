@@ -1,0 +1,41 @@
+openapi: 3.0.3
+info:
+  title: Discriminator mapping value outside property enum
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: Pet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PetBase'
+              examples:
+                INVALID_DOG:
+                  value:
+                    petType: DOG
+                    breed: Beagle
+components:
+  schemas:
+    PetBase:
+      allOf:
+        - type: object
+          required: [petType]
+          properties:
+            petType:
+              type: string
+              enum: [CAT]
+      discriminator:
+        propertyName: petType
+        mapping:
+          DOG: '#/components/schemas/Dog'
+    Dog:
+      allOf:
+        - $ref: '#/components/schemas/PetBase'
+        - type: object
+          required: [breed]
+          properties:
+            breed:
+              type: string

@@ -37,6 +37,8 @@ components:
         propertyName: shapeType
     ShapeBase:
       type: object
+      discriminator:
+        propertyName: shapeType
       required:
         - shapeType
         - color
@@ -46,6 +48,8 @@ components:
         color:
           type: string
     Circle:
+      discriminator:
+        propertyName: shapeType
       allOf:
         - $ref: '#/components/schemas/ShapeBase'
         - type: object

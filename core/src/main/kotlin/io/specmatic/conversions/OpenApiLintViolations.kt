@@ -152,6 +152,12 @@ enum class OpenApiLintViolations(
         summary = "The intent of this schema is unclear or may not be supported. Consider reaching out if this is an issue"
     ),
 
+    CONFLICTING_DISCRIMINATOR_MAPPING(
+        id = "OAS0045",
+        title = "Conflicting discriminator mapping",
+        summary = "A discriminator mapping conflicts with the discriminator value of its referenced schema"
+    ),
+
     /* -------- Others -------- */
     UNSUPPORTED_FEATURE(
         id = "OAS9999",

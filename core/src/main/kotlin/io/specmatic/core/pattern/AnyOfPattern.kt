@@ -112,6 +112,8 @@ data class AnyOfPattern(
         value: Value,
         resolver: Resolver,
     ): Value {
+        if (discriminator != null) return delegate.fixValue(value, resolver)
+
         val updatedPatterns = delegate.getUpdatedPattern(resolver)
         val firstPattern =
             updatedPatterns.firstOrNull { it !is NullPattern }

@@ -1,0 +1,48 @@
+openapi: 3.0.3
+info:
+  title: Independent branch discriminators inside allOf
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: Pet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MixedPet'
+components:
+  schemas:
+    MixedPet:
+      allOf:
+        - $ref: '#/components/schemas/Common'
+        - oneOf:
+            - $ref: '#/components/schemas/Dog'
+            - $ref: '#/components/schemas/Cat'
+    Common:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+    Dog:
+      type: object
+      required: [petType, name]
+      properties:
+        petType:
+          type: string
+        name:
+          type: string
+      discriminator:
+        propertyName: petType
+    Cat:
+      type: object
+      required: [petType, name]
+      properties:
+        petType:
+          type: string
+        name:
+          type: string
+      discriminator:
+        propertyName: petType

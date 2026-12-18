@@ -306,7 +306,7 @@ components:
     }
 
     @Test
-    fun `discriminator in oneOf should be honored when children declare their own discriminator`() {
+    fun `lenient conversion honors enclosing oneOf discriminator over differing child declarations`() {
         val feature = OpenApiSpecification.fromYAML(
             $$"""
 openapi: 3.0.3
@@ -385,7 +385,7 @@ components:
         propertyName: type
         mapping:
           gadget: '#/components/schemas/Gadget'
-""".trimIndent(), ""
+""".trimIndent(), "", lenientMode = true
         ).toFeature()
 
         val request = HttpRequest("GET", "/product/123")
@@ -831,7 +831,7 @@ components:
             }
         })
 
-        assertThat(petTypesSeen).containsAll(listOf("dog", "cat"))
+        assertThat(petTypesSeen).containsOnly("dog", "cat")
         assertThat(results.testCount).isEqualTo(2)
         assertThat(results.success()).withFailMessage(results.report()).isTrue()
     }

@@ -374,7 +374,7 @@ class RuleViolationTests {
                 violationTestCase(name = "Discriminator Property Missing") {
                     withPattern(name = "Base") {
                         put("type", "object")
-                        put("properties", mapOf("discriminator" to mapOf("type" to "string")))
+                        put("properties", mapOf("type" to mapOf("type" to "string")))
                         put("required", listOf("type"))
                     }
                     withPattern(name = "Cat") {
@@ -405,7 +405,7 @@ class RuleViolationTests {
                 violationTestCase(name = "Discriminator Mismatch") {
                     withPattern(name = "Base") {
                         put("type", "object")
-                        put("properties", mapOf("discriminator" to mapOf("type" to "string")))
+                        put("properties", mapOf("type" to mapOf("type" to "string")))
                         put("required", listOf("type"))
                     }
                     withPattern(name = "Cat") {
@@ -430,30 +430,6 @@ class RuleViolationTests {
                         expect(path = "/type") {
                             totalViolations(1)
                             toContainViolation(StandardRuleViolation.DISCRIMINATOR_MISMATCH)
-                        }
-                    }
-                },
-                violationTestCase(name = "Invalid Discriminator Setup") {
-                    withPattern(name = "Cat") {
-                        put("type", "object")
-                        put("properties", mapOf("whiskers" to mapOf("type" to "integer")))
-                        put("required", listOf("whiskers"))
-                    }
-                    withPattern(name = "Dog") {
-                        put("type", "object")
-                        put("properties", mapOf("bark" to mapOf("type" to "boolean")))
-                        put("required", listOf("bark"))
-                    }
-                    withPattern(name = "Animal") {
-                        put("oneOf", listOf(mapOf("\$ref" to "#/components/schemas/Cat"), mapOf("\$ref" to "#/components/schemas/Dog")))
-                        put("discriminator", mapOf("propertyName" to "type", "mapping" to mapOf("Cat" to "#/components/schemas/Cat", "Dog" to "#/components/schemas/Dog")))
-                    }
-
-                    forPattern(name = "Animal") {
-                        withValue(mapOf("type" to "Cat", "beakLength" to 10))
-                        expect(path = "/type") {
-                            totalViolations(1)
-                            toContainViolation(StandardRuleViolation.INVALID_DISCRIMINATOR_SETUP)
                         }
                     }
                 },
