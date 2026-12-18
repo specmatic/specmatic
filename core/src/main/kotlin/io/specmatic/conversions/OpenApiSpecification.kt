@@ -2955,18 +2955,25 @@ class OpenApiSpecification(
         else
             "it is the first declaration with explicit mappings"
 
+        fun OpenApiDiscriminator.mappingsDescription(): String =
+            if (mapping.isNullOrEmpty()) "with implicit mappings" else "with mappings $mapping"
+
         declarations.forEach { declaration ->
             val discriminator = declaration.discriminator
             if (discriminator.propertyName != selectedDiscriminator.propertyName ||
                 discriminator.mapping.orEmpty() != selectedDiscriminator.mapping.orEmpty()
             ) {
+                val message = buildString {
+                    append(
+                        """Conflicting discriminator declarations: ${declaration.context.pathOrRoot} uses property ${discriminator.propertyName} ${discriminator.mappingsDescription()}, while ${selectedDiscriminatorDeclaration.context.pathOrRoot} uses property ${selectedDiscriminator.propertyName} ${selectedDiscriminator.mappingsDescription()}."""
+                    )
+                    if (lenientMode) {
+                        append(" In lenient mode, using declaration at ${selectedDiscriminatorDeclaration.context.pathOrRoot} because $selectionReason.")
+                    }
+                }
                 declaration.context.at("discriminator").record(
                     ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
-                    message = "Conflicting discriminator declarations: ${declaration.context.pathOrRoot} uses " +
-                        "property ${discriminator.propertyName} with mappings ${discriminator.mapping.orEmpty()}, while " +
-                        "${selectedDiscriminatorDeclaration.context.pathOrRoot} uses property ${selectedDiscriminator.propertyName} " +
-                        "with mappings ${selectedDiscriminator.mapping.orEmpty()}. Using declaration at " +
-                        "${selectedDiscriminatorDeclaration.context.pathOrRoot} because $selectionReason."
+                    message = message
                 )
             }
         }
@@ -3538,13 +3545,17 @@ class OpenApiSpecification(
             }
             if (rootLevelDiscriminatorDeclaration.discriminator.mapping.isNullOrEmpty() && explicitBranchDeclarations.isNotEmpty()) {
                 explicitBranchDeclarations.forEach { declaration ->
+                    val message = buildString {
+                        append(
+                            """Conflicting discriminator declarations: enclosing declaration at ${collectorContext.pathOrRoot} uses implicit values for property ${rootLevelDiscriminatorDeclaration.discriminator.propertyName}, while branch declaration at ${declaration.context.pathOrRoot} uses explicit mappings ${declaration.discriminator.mapping} for property ${declaration.discriminator.propertyName}."""
+                        )
+                        if (lenientMode) {
+                            append(" In lenient mode, retaining the enclosing declaration for now; explicit branch mappings are not applied.")
+                        }
+                    }
                     declaration.context.at("discriminator").record(
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
-                        message = "Conflicting discriminator declarations: enclosing declaration at ${collectorContext.pathOrRoot} " +
-                            "uses implicit values for property ${rootLevelDiscriminatorDeclaration.discriminator.propertyName}, " +
-                            "while branch declaration at ${declaration.context.pathOrRoot} uses explicit mappings " +
-                            "${declaration.discriminator.mapping} for property ${declaration.discriminator.propertyName}. " +
-                            "In lenient mode, retaining the enclosing declaration for now; explicit branch mappings are not applied."
+                        message = message
                     )
                 }
                 return@forEachIndexed
@@ -3579,8 +3590,14 @@ class OpenApiSpecification(
 
             objectPatterns.filter { it.typeAlias == "($componentName)" }.forEach patternLoop@ { pattern ->
                 if (propertyName !in pattern.pattern && "$propertyName?" !in pattern.pattern) {
+                    val message = buildString {
+                        append("""Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value".""")
+                        if (lenientMode) {
+                            append(" In lenient mode, keeping the schema unchanged.")
+                        }
+                    }
                     collectorContext.at("discriminator").at("mapping").at(value).record(
-                        message = """Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value". In lenient mode, keeping the schema unchanged."""
+                        message = message
                     )
                     isValid = false
                     return@patternLoop
@@ -4086,9 +4103,15 @@ class OpenApiSpecification(
                 if (matchResult.isSuccess())
                     return@map propertyName to discriminatorPattern
                 else if (discriminatorDetails.hasValueForKey(propertyName)) {
+                    val message = buildString {
+                        append("""Discriminator value ${discriminatorValue.displayableValue()} violates the schema for property "$propertyName": ${matchResult.reportString()}.""")
+                        if (lenientMode) {
+                            append(" In lenient mode, keeping the original property pattern.")
+                        }
+                    }
                     propertyContext.record(
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
-                        message = """Discriminator value ${discriminatorValue.displayableValue()} violates the schema for property "$propertyName": ${matchResult.reportString()}. Keeping the original property pattern."""
+                        message = message
                     )
                 }
             }

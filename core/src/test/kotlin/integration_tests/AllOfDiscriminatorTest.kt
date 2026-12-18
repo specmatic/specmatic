@@ -484,7 +484,7 @@ class AllOfDiscriminatorTest {
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
 
-            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Common", "Using declaration")
+            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Common", "In lenient mode, using declaration")
             assertThat(generated.map { it.jsonObject.getValue("petType").toStringLiteral() })
                 .containsExactlyInAnyOrder("DOG", "Cat")
             assertThat(generated).isNotEmpty.allSatisfy { value ->
@@ -522,7 +522,7 @@ class AllOfDiscriminatorTest {
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
 
-            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "Cat", "Using declaration")
+            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "Cat", "In lenient mode, using declaration")
             assertThat(generated.map { it.jsonObject.getValue("petType").toStringLiteral() })
                 .containsExactlyInAnyOrder("DOG", "Cat")
             assertThat(generated).allSatisfy { assertThat(pattern.matches(it, resolver).isSuccess()).isTrue() }
@@ -543,7 +543,7 @@ class AllOfDiscriminatorTest {
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
 
-            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "Using declaration")
+            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "In lenient mode, using declaration")
             assertThat(generated.map { it.jsonObject.getValue("petType").toStringLiteral() })
                 .containsExactlyInAnyOrder("DOG", "Cat")
             assertThat(generated).allSatisfy { assertThat(pattern.matches(it, resolver).isSuccess()).isTrue() }
@@ -561,8 +561,15 @@ class AllOfDiscriminatorTest {
             val resolver = resolver(feature)
 
             assertThat(output)
-                .contains("Conflicting discriminator declarations", "components.schemas.PetBase", "paths./pets/{id}", "first declaration with explicit mappings")
-                .doesNotContain("Discriminator value", "Keeping the original property pattern")
+                .contains(
+                    "Conflicting discriminator declarations",
+                    "components.schemas.PetBase",
+                    "paths./pets/{id}",
+                    "with implicit mappings",
+                    "with mappings {",
+                    "first declaration with explicit mappings"
+                )
+                .doesNotContain("Discriminator value", "In lenient mode, keeping the original property pattern", "with mappings {}")
             val examples = listOf(
                 """{"petType":"DOG","id":"P-001","breed":"Beagle"}""",
                 """{"petType":"CAT","id":"P-002","furColour":"Grey"}""",
@@ -624,7 +631,7 @@ class AllOfDiscriminatorTest {
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
 
-            assertThat(output).contains("DOG", "petType", "Discriminator", "Keeping the original property pattern")
+            assertThat(output).contains("DOG", "petType", "Discriminator", "In lenient mode, keeping the original property pattern")
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"CAT","id":"P-001","name":"Spot"}"""), resolver).isSuccess()).isTrue()
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"DOG","id":"P-001","name":"Spot"}"""), resolver).isSuccess()).isFalse()
         }
@@ -753,7 +760,7 @@ class AllOfDiscriminatorTest {
 
             val (output, feature) = spec.toLenientFeatureWithReport()
 
-            assertThat(output).contains("Conflicting discriminator", "Pet", "Dog", "Using declaration")
+            assertThat(output).contains("Conflicting discriminator", "Pet", "Dog", "In lenient mode, using declaration")
             assertThat(feature.scenarios).hasSize(1)
         }
 
@@ -896,7 +903,7 @@ class AllOfDiscriminatorTest {
         }
 
         private fun parseLenientWithReport(spec: String): Pair<String, Feature> {
-            val (feature, diagnostics) = OpenApiSpecification.fromYAML(spec, "discriminator_declarations.yaml").toFeatureLenient()
+            val (feature, diagnostics) = OpenApiSpecification.fromYAML(spec, "discriminator_declarations.yaml", lenientMode = true).toFeatureLenient()
             return diagnostics.reportString() to feature
         }
 
