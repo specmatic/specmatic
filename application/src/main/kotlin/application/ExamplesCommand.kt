@@ -37,7 +37,7 @@ class ExamplesCommand : Callable<Int> {
         mixinStandardHelpOptions = true,
         description = ["Validate the examples"]
     )
-    class Validate : Callable<Int> {
+    class Validate(private val lenientModeSupplier: () -> Boolean = { false }) : Callable<Int> {
         @Option(
             names= ["--filter"],
             description = [
@@ -93,9 +93,6 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
         )
         var filterNotName: String = ""
 
-        @Option(names = ["--lenient"], description = ["Parse the OpenAPI Specification with leniency"], required = false)
-        var lenientMode: Boolean = false
-
         @Option(
             names = ["--examples-to-validate"],
             description = ["Whether to validate inline, external, or both examples. Options: INLINE, EXTERNAL, BOTH"],
@@ -113,7 +110,10 @@ https://docs.specmatic.io/documentation/contract_tests.html#supported-filters--o
         }
 
         private val specmaticConfig by lazy { loadSpecmaticConfigIfAvailableElseDefault() }
-        private val exampleValidationModule by lazy { ExampleValidationModule(lenientMode = lenientMode, specmaticConfig = specmaticConfig) }
+        private val lenientMode by lazy { lenientModeSupplier() }
+        private val exampleValidationModule by lazy {
+            ExampleValidationModule(lenientMode = lenientMode, specmaticConfig = specmaticConfig)
+        }
 
         override fun call(): Int {
             configureLogger(this.verbose)

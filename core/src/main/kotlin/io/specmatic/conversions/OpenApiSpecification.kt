@@ -17,6 +17,7 @@ import io.ktor.http.*
 import io.ktor.util.reflect.*
 import io.specmatic.conversions.SchemaUtils.mergeResolvedIfJsonSchema
 import io.specmatic.conversions.lenient.CollectorContext
+import io.specmatic.conversions.diagnostics.SpecificationDiagnosticHandler
 import io.specmatic.core.*
 import io.specmatic.core.Result.Failure
 import io.specmatic.core.log.LogStrategy
@@ -651,7 +652,8 @@ class OpenApiSpecification(
 
     fun toFeature(): Feature {
         val (feature, result) = toFeatureLenient()
-        return result.returnLenientlyElseFail(logger, lenientMode, feature)
+        SpecificationDiagnosticHandler.handle(result, lenientMode, logger)
+        return feature
     }
 
     /**
@@ -693,7 +695,8 @@ class OpenApiSpecification(
     fun parseUnreferencedSchemas(): Map<String, Pattern> {
         val context = CollectorContext()
         val patterns = parseUnreferencedSchemas(context)
-        return context.toCollector().toResult().returnLenientlyElseFail(logger, lenientMode, patterns)
+        SpecificationDiagnosticHandler.handle(context.toCollector().toResult(), lenientMode, logger)
+        return patterns
     }
 
     fun parseUnreferencedSchemas(rootContext: CollectorContext): Map<String, Pattern> {
@@ -717,7 +720,8 @@ class OpenApiSpecification(
     override fun toScenarioInfos(): Pair<List<ScenarioInfo>, List<NamedStub>> {
         val rootContext = CollectorContext()
         val scenarioInfos = toScenarioInfos(rootContext)
-        return rootContext.toCollector().toResult().returnLenientlyElseFail(logger, lenientMode, scenarioInfos)
+        SpecificationDiagnosticHandler.handle(rootContext.toCollector().toResult(), lenientMode, logger)
+        return scenarioInfos
     }
 
     fun toScenarioInfos(rootContext: CollectorContext): Pair<List<ScenarioInfo>, List<NamedStub>> {
@@ -4262,16 +4266,6 @@ class OpenApiSpecification(
             .orUse { createDefault(value) }
             .build(isWarning)
     }
-}
-
-private fun <T> Result.returnLenientlyElseFail(logger: LogStrategy = io.specmatic.core.log.logger, lenient: Boolean = false, value: T): T {
-    if ((this is Failure && this.isPartial) || lenient) {
-        logger.log(this.reportString())
-        return value
-    }
-
-    this.throwOnFailure()
-    return value
 }
 
 private fun Pattern.isUnconstrainedStringPattern(): Boolean {
