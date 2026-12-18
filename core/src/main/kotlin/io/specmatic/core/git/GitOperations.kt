@@ -24,7 +24,7 @@ fun clone(workingDirectory: File, gitRepo: GitRepo, specmaticConfig: SpecmaticCo
     val cloneDirectory = gitRepo.directoryRelativeTo(workingDirectory)
 
     resetCloneDirectory(cloneDirectory)
-    clone(gitRepo.gitRepositoryURL, cloneDirectory, specmaticConfig)
+    clone(gitRepo.gitRepositoryURL, cloneDirectory, specmaticConfig, gitRepo.branchName)
 
     return cloneDirectory
 }
@@ -55,9 +55,9 @@ fun checkout(workingDirectory: File, branchName: String, useCurrentBranchForCent
     }
 }
 
-private fun clone(gitRepositoryURI: String, cloneDirectory: File, specmaticConfig: SpecmaticConfig) {
+private fun clone(gitRepositoryURI: String, cloneDirectory: File, specmaticConfig: SpecmaticConfig, branchName: String?) {
     val systemGit: GitCommand = SystemGit(cloneDirectory.parent, "-", AzureAuthCredentials(specmaticConfig, gitRepositoryURI))
-    clone(gitRepositoryURI, cloneDirectory, specmaticConfig, systemGit, JGitCloneCmd())
+    clone(gitRepositoryURI, cloneDirectory, specmaticConfig, systemGit, JGitCloneCmd(), branchName)
 }
 
 internal fun clone(
@@ -65,9 +65,14 @@ internal fun clone(
     cloneDirectory: File,
     specmaticConfig: SpecmaticConfig,
     systemGit: GitCommand,
-    jGitCloneCommand: JGitCloneCmd
+    jGitCloneCommand: JGitCloneCmd,
+    branchName: String? = null
 ) {
     try {
+        if (specmaticConfig.getGitShallowClone() && shallowClone(gitRepositoryURI, cloneDirectory, systemGit, branchName)) {
+            return
+        }
+
         try {
             systemGit.clone(gitRepositoryURI, cloneDirectory)
         } catch(exception: Exception) {
@@ -79,6 +84,21 @@ internal fun clone(
         }
     } catch (e: Throwable) {
         throw enrichContractRepoAccessError(e.message ?: exceptionCauseMessage(e), gitRepositoryURI)
+    }
+}
+
+// Downloads only the latest commit of the needed branch. Returns false when that fails (for example, the branch
+// does not exist on the remote yet), so the caller can fall back to a full clone.
+private fun shallowClone(gitRepositoryURI: String, cloneDirectory: File, systemGit: GitCommand, branchName: String?): Boolean {
+    return try {
+        systemGit.shallowClone(gitRepositoryURI, cloneDirectory, branchName)
+        true
+    } catch (exception: Exception) {
+        logger.log("Shallow clone of $gitRepositoryURI failed, falling back to a full clone")
+        logger.debug(exception.localizedMessage ?: exception.message ?: "")
+        resetCloneDirectory(cloneDirectory)
+
+        false
     }
 }
 
