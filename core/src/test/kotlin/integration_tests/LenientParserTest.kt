@@ -2822,6 +2822,91 @@ class LenientParserTest {
                     assert("components.schemas.BadObject.properties.value.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
                     }
+                },
+                multiVersionLenientCase(name = "allOf has conflicting discriminator declarations", *OpenApiVersion.allVersions()) {
+                    openApi {
+                        components {
+                            schemas {
+                                schema("Base") {
+                                    put("type", "object")
+                                    put("properties", mapOf("petType" to mapOf("type" to "string")))
+                                    put("required", listOf("petType"))
+                                    put("discriminator", mapOf("propertyName" to "petType"))
+                                }
+                                schema("Dog") {
+                                    put("type", "object")
+                                    put("properties", mapOf("petType" to mapOf("type" to "string"), "breed" to mapOf("type" to "string")))
+                                    put("required", listOf("petType", "breed"))
+                                }
+                                schema("Pet") {
+                                    put("allOf", listOf(mapOf("\$ref" to "#/components/schemas/Base")))
+                                    put("discriminator", mapOf(
+                                        "propertyName" to "petType",
+                                        "mapping" to mapOf("DOG" to "#/components/schemas/Dog")
+                                    ))
+                                }
+                            }
+                        }
+                        paths {
+                            path("/pets") {
+                                operation("get") {
+                                    response(200) {
+                                        content {
+                                            mediaType("application/json") {
+                                                schemaRef("Pet")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
+                    assert("components.schemas.Base.discriminator") {
+                        toContainViolation(OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING)
+                    }
+                },
+                multiVersionLenientCase(name = "allOf discriminator mapping value violates property enum", *OpenApiVersion.allVersions()) {
+                    openApi {
+                        components {
+                            schemas {
+                                schema("PetBase") {
+                                    put("allOf", listOf(mapOf(
+                                        "type" to "object",
+                                        "required" to listOf("petType"),
+                                        "properties" to mapOf("petType" to mapOf("type" to "string", "enum" to listOf("CAT")))
+                                    )))
+                                    put("discriminator", mapOf(
+                                        "propertyName" to "petType",
+                                        "mapping" to mapOf("DOG" to "#/components/schemas/Dog")
+                                    ))
+                                }
+                                schema("Dog") {
+                                    put("allOf", listOf(
+                                        mapOf("\$ref" to "#/components/schemas/PetBase"),
+                                        mapOf("type" to "object", "properties" to mapOf("breed" to mapOf("type" to "string")))
+                                    ))
+                                }
+                            }
+                        }
+                        paths {
+                            path("/pets") {
+                                operation("get") {
+                                    response(200) {
+                                        content {
+                                            mediaType("application/json") {
+                                                schemaRef("PetBase")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
+                    assert("components.schemas.PetBase.allOf[0].properties.petType") {
+                        toContainViolation(OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING)
+                    }
                 }
             ).flatten().stream()
         }
@@ -2975,6 +3060,81 @@ class LenientParserTest {
                     assert("paths./test.get.responses.200.content.application/json.schema.oneOf[1].properties.bad.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
                     }
+                },
+                multiVersionLenientCase(name = "oneOf has conflicting enclosing and branch discriminator declarations", *OpenApiVersion.allVersions()) {
+                    openApi {
+                        components {
+                            schemas {
+                                schema("Dog") {
+                                    put("type", "object")
+                                    put("properties", mapOf("petType" to mapOf("type" to "string"), "breed" to mapOf("type" to "string")))
+                                    put("required", listOf("petType", "breed"))
+                                    put("discriminator", mapOf("propertyName" to "petType"))
+                                }
+                                schema("Pet") {
+                                    put("oneOf", listOf(mapOf("\$ref" to "#/components/schemas/Dog")))
+                                    put("discriminator", mapOf(
+                                        "propertyName" to "petType",
+                                        "mapping" to mapOf("DOG" to "#/components/schemas/Dog")
+                                    ))
+                                }
+                            }
+                        }
+                        paths {
+                            path("/pets") {
+                                operation("get") {
+                                    response(200) {
+                                        content {
+                                            mediaType("application/json") {
+                                                schemaRef("Pet")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
+                    assert("components.schemas.Dog.discriminator") {
+                        toContainViolation(OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING)
+                    }
+                },
+                multiVersionLenientCase(name = "oneOf mapped schema is missing discriminator property", *OpenApiVersion.allVersions()) {
+                    openApi {
+                        components {
+                            schemas {
+                                schema("Dog") {
+                                    put("type", "object")
+                                    put("properties", mapOf("breed" to mapOf("type" to "string")))
+                                    put("required", listOf("breed"))
+                                }
+                                schema("Pet") {
+                                    put("oneOf", listOf(mapOf("\$ref" to "#/components/schemas/Dog")))
+                                    put("discriminator", mapOf(
+                                        "propertyName" to "petType",
+                                        "mapping" to mapOf("DOG" to "#/components/schemas/Dog")
+                                    ))
+                                }
+                            }
+                        }
+                        paths {
+                            path("/pets") {
+                                operation("get") {
+                                    response(200) {
+                                        content {
+                                            mediaType("application/json") {
+                                                schemaRef("Pet")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1) }
+                    assert("components.schemas.Pet.discriminator.mapping.DOG") {
+                        toContainText("""Discriminator property "petType" is missing from schema "Dog"""")
+                    }
                 }
             ).flatten().stream()
         }
@@ -3104,6 +3264,46 @@ class LenientParserTest {
                      assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                      assert("components.schemas.BadAnyOf.anyOf[0].properties.value.maximum") {
                          toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
+                     }
+                 },
+                 multiVersionLenientCase(name = "anyOf discriminator mapping value violates property enum", *OpenApiVersion.allVersions()) {
+                     openApi {
+                         components {
+                             schemas {
+                                 schema("Dog") {
+                                     put("type", "object")
+                                     put("properties", mapOf(
+                                         "petType" to mapOf("type" to "string", "enum" to listOf("Dog")),
+                                         "breed" to mapOf("type" to "string")
+                                     ))
+                                     put("required", listOf("petType", "breed"))
+                                 }
+                                 schema("Pet") {
+                                     put("anyOf", listOf(mapOf("\$ref" to "#/components/schemas/Dog")))
+                                     put("discriminator", mapOf(
+                                         "propertyName" to "petType",
+                                         "mapping" to mapOf("DOG" to "#/components/schemas/Dog")
+                                     ))
+                                 }
+                             }
+                         }
+                         paths {
+                             path("/pets") {
+                                 operation("get") {
+                                     response(200) {
+                                         content {
+                                             mediaType("application/json") {
+                                                 schemaRef("Pet")
+                                             }
+                                         }
+                                     }
+                                 }
+                             }
+                         }
+                     }
+                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
+                     assert("components.schemas.Pet.discriminator.mapping.DOG") {
+                         toContainViolation(OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING)
                      }
                  }
              ).flatten().stream()

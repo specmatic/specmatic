@@ -2961,7 +2961,6 @@ class OpenApiSpecification(
                 discriminator.mapping.orEmpty() != selectedDiscriminator.mapping.orEmpty()
             ) {
                 declaration.context.at("discriminator").record(
-                    isWarning = lenientMode,
                     ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
                     message = "Conflicting discriminator declarations: ${declaration.context.pathOrRoot} uses " +
                         "property ${discriminator.propertyName} with mappings ${discriminator.mapping.orEmpty()}, while " +
@@ -3540,7 +3539,6 @@ class OpenApiSpecification(
             if (rootLevelDiscriminatorDeclaration.discriminator.mapping.isNullOrEmpty() && explicitBranchDeclarations.isNotEmpty()) {
                 explicitBranchDeclarations.forEach { declaration ->
                     declaration.context.at("discriminator").record(
-                        isWarning = lenientMode,
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
                         message = "Conflicting discriminator declarations: enclosing declaration at ${collectorContext.pathOrRoot} " +
                             "uses implicit values for property ${rootLevelDiscriminatorDeclaration.discriminator.propertyName}, " +
@@ -3581,8 +3579,7 @@ class OpenApiSpecification(
             objectPatterns.filter { it.typeAlias == "($componentName)" }.forEach patternLoop@ { pattern ->
                 if (propertyName !in pattern.pattern && "$propertyName?" !in pattern.pattern) {
                     collectorContext.at("discriminator").at("mapping").at(value).record(
-                        message = """Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value". In lenient mode, keeping the schema unchanged.""",
-                        isWarning = lenientMode
+                        message = """Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value". In lenient mode, keeping the schema unchanged."""
                     )
                     return@patternLoop
                 }
@@ -3600,7 +3597,6 @@ class OpenApiSpecification(
                 }
                 if (failure != null) {
                     collectorContext.at("discriminator").at("mapping").at(value).record(
-                        isWarning = lenientMode,
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
                         message = """Discriminator mapping value "$value" violates the schema for property "$propertyName" in "$componentName": ${failure.reportString()}"""
                     )
@@ -4086,7 +4082,6 @@ class OpenApiSpecification(
                     return@map propertyName to discriminatorPattern
                 else if (discriminatorDetails.hasValueForKey(propertyName)) {
                     propertyContext.record(
-                        isWarning = lenientMode,
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
                         message = """Discriminator value ${discriminatorValue.displayableValue()} violates the schema for property "$propertyName": ${matchResult.reportString()}. Keeping the original property pattern."""
                     )

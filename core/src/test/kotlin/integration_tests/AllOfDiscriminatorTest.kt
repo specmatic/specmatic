@@ -78,7 +78,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion logs both conflicting declarations and the explicit declaration it selects`() {
             val spec = composedSpec(root = dogMapping, first = implicit)
 
-            val (output, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (output, feature) = parseLenientWithReport(spec)
 
             assertThat(output.lowercase()).containsAnyOf("ambigu", "conflict")
             assertThat(output).contains("Pet", "FirstBase", "petType", "DOG")
@@ -90,7 +90,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion prefers an inherited explicit declaration over the enclosing implicit declaration`() {
             val spec = composedSpec(root = implicit, first = dogMapping)
 
-            val (output, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (output, feature) = parseLenientWithReport(spec)
 
             assertThat(output.lowercase()).containsAnyOf("ambigu", "conflict")
             assertThat(output).contains("Pet", "FirstBase", "DOG")
@@ -111,7 +111,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion keeps the first explicit declaration in allOf order when mapping targets conflict`() {
             val spec = composedSpec(first = dogMapping, second = conflictingDogMapping)
 
-            val (output, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (output, feature) = parseLenientWithReport(spec)
 
             assertThat(output.lowercase()).containsAnyOf("ambigu", "conflict")
             assertThat(output).contains("FirstBase", "SecondBase", "DOG", "Dog", "Cat")
@@ -133,7 +133,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion keeps the first explicit declaration in full instead of merging disjoint mappings`() {
             val spec = composedSpec(first = dogMapping, second = catMapping)
 
-            val (output, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (output, feature) = parseLenientWithReport(spec)
 
             assertThat(output.lowercase()).containsAnyOf("ambigu", "conflict")
             assertAcceptsOnlyDog(feature)
@@ -143,7 +143,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion considers the enclosing explicit declaration before inherited explicit declarations`() {
             val spec = composedSpec(root = dogMapping, first = catMapping)
 
-            val (_, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (_, feature) = parseLenientWithReport(spec)
 
             assertAcceptsOnlyDog(feature)
         }
@@ -162,7 +162,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion prefers explicit over implicit even when their property names differ`() {
             val spec = composedSpec(root = "propertyName: animalKind", first = dogMapping)
 
-            val (output, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (output, feature) = parseLenientWithReport(spec)
 
             assertThat(output).contains("animalKind", "petType", "DOG")
             assertAcceptsOnlyDog(feature)
@@ -191,7 +191,7 @@ class AllOfDiscriminatorTest {
         @Test
         fun `lenient selection preserves ordinary required fields from the discarded declaration`() {
             val spec = composedSpec(root = dogMapping, first = implicit)
-            val (_, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (_, feature) = parseLenientWithReport(spec)
             val missingInheritedField = parsedJSONObject("""{"petType":"DOG","breed":"Beagle"}""")
 
             val result = responsePattern(feature).matches(missingInheritedField, resolver(feature))
@@ -300,7 +300,7 @@ class AllOfDiscriminatorTest {
 
         private fun selectedDogFeature(): Feature {
             val spec = composedSpec(root = dogMapping, first = implicit)
-            return captureStandardOutput { parse(spec, lenient = true) }.second
+            return parseLenientWithReport(spec).second
         }
 
         @Test
@@ -310,7 +310,7 @@ class AllOfDiscriminatorTest {
                 "- ${'$'}ref: '#/components/schemas/SecondBase'\n        - ${'$'}ref: '#/components/schemas/FirstBase'"
             )
 
-            val (_, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (_, feature) = parseLenientWithReport(spec)
 
             val pattern = responsePattern(feature)
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"CAT","id":"P-001","furColour":"Grey"}"""), resolver(feature)).isSuccess()).isTrue()
@@ -321,7 +321,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion keeps the first explicit property when applicable discriminator properties differ`() {
             val spec = composedSpec(first = dogMapping, second = catMapping.replace("petType", "animalKind"))
 
-            val (output, feature) = captureStandardOutput { parse(spec, lenient = true) }
+            val (output, feature) = parseLenientWithReport(spec)
 
             assertThat(output).contains("petType", "animalKind", "FirstBase", "SecondBase")
             assertAcceptsOnlyDog(feature)
@@ -435,7 +435,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.paths.clear()
             spec.parsedOpenApi.paths.putAll(orderedPaths)
 
-            val (_, feature) = captureStandardOutput { spec.toFeature() }
+            val (_, feature) = spec.toLenientFeatureWithReport()
 
             val expectedValues = mapOf("/pets" to "DOG", "/cats" to "CAT", "/base" to "FirstBase")
             assertThat(feature.scenarios).hasSize(3)
@@ -479,7 +479,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.components.schemas.getValue("Common").discriminator = OpenApiDiscriminator()
                 .propertyName("petType")
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
@@ -517,7 +517,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.components.schemas.getValue("MixedPet").discriminator = OpenApiDiscriminator()
                 .propertyName("petType").mapping(mapOf("DOG" to "#/components/schemas/Dog"))
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
@@ -538,7 +538,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.components.schemas.getValue("Dog").discriminator = OpenApiDiscriminator()
                 .propertyName("petType").mapping(mapOf("DOG" to "#/components/schemas/Dog"))
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
@@ -556,7 +556,7 @@ class AllOfDiscriminatorTest {
                 lenientMode = true
             )
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
 
@@ -620,7 +620,7 @@ class AllOfDiscriminatorTest {
         fun `lenient conversion logs discriminator value conflicts and preserves the original property constraint`() {
             val spec = specWithDogDiscriminatorValueOutsideItsEnum(lenient = true)
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
 
@@ -651,7 +651,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.components.schemas.getValue("Cat").properties["petType"] =
                 io.swagger.v3.oas.models.media.StringSchema().apply { enum = listOf("CAT") }
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
 
             assertThat(output).contains("TIGER", "petType")
@@ -667,7 +667,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.components.schemas.getValue("Dog").properties["petType"] =
                 io.swagger.v3.oas.models.media.StringSchema().apply { enum = listOf("HOUND") }
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val result = responsePattern(feature).matches(
                 parsedJSONObject("""{"petType":"CAT","furColour":"Grey"}"""), resolver(feature)
             )
@@ -690,7 +690,7 @@ class AllOfDiscriminatorTest {
                 )
             }
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
 
@@ -719,7 +719,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.components.schemas.getValue("Dog").properties.remove("petType")
             spec.parsedOpenApi.components.schemas.getValue("Dog").required = listOf("breed")
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
 
             assertThat(output).contains("petType", "Dog", "missing", "keeping the schema unchanged")
             assertThat(responsePattern(feature).matches(
@@ -745,7 +745,7 @@ class AllOfDiscriminatorTest {
             val spec = OpenApiSpecification.fromYAML(alternativeSpec(composition, dogMapping), "", lenientMode = true)
             spec.parsedOpenApi.components.schemas.getValue("Dog").discriminator = OpenApiDiscriminator().propertyName("petType")
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
 
             assertThat(output).contains("Conflicting discriminator", "Pet", "Dog", "Using declaration")
             assertThat(feature.scenarios).hasSize(1)
@@ -758,7 +758,7 @@ class AllOfDiscriminatorTest {
             val spec = OpenApiSpecification.fromYAML(alternativeSpec(composition, declaration), "", lenientMode = true)
             spec.parsedOpenApi.components.schemas.getValue("Dog").discriminator = OpenApiDiscriminator().propertyName("petType")
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
 
@@ -779,7 +779,7 @@ class AllOfDiscriminatorTest {
             dog.discriminator = OpenApiDiscriminator().propertyName("petType")
             dog.properties["petType"] = io.swagger.v3.oas.models.media.StringSchema().apply { enum = listOf("Dog") }
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val result = responsePattern(feature).matches(parsedJSONObject("""{"petType":"DOG","breed":"Beagle"}"""), resolver(feature))
 
             assertThat(output).contains("DOG", "petType")
@@ -792,15 +792,15 @@ class AllOfDiscriminatorTest {
             val declaration = dogMapping + "\n  CANINE: '#/components/schemas/Dog'"
             val spec = OpenApiSpecification.fromYAML(alternativeSpec(composition, declaration), "", lenientMode = true)
             spec.parsedOpenApi.components.schemas.getValue("Dog").discriminator = OpenApiDiscriminator().propertyName("petType")
-            captureStandardOutput { spec.toFeature() }
+            spec.toFeatureLenient()
             val sharedDog = (spec.patterns.getValue("(Dog)") as io.specmatic.core.pattern.JSONObjectPattern).copy(typeAlias = cachedAlias)
             spec.patterns["(Dog)"] = sharedDog
             spec.patterns.remove("(Pet)")
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
 
-            assertThat(output).contains("OAS0045", "Conflicting discriminator").doesNotContain("Errors")
+            assertThat(output).contains("OAS0045", "Conflicting discriminator")
             for (alias in listOf("DOG", "CANINE")) {
                 assertThat(pattern.matches(parsedJSONObject("""{"petType":"$alias","breed":"Beagle"}"""), resolver(feature)).isSuccess()).isTrue()
             }
@@ -814,7 +814,7 @@ class AllOfDiscriminatorTest {
             spec.parsedOpenApi.components.schemas.getValue("Dog").discriminator = OpenApiDiscriminator()
                 .propertyName("petType").mapping(mapOf("DOG" to "#/components/schemas/Dog"))
 
-            val (output, feature) = captureStandardOutput { spec.toFeature() }
+            val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
 
             assertThat(output).contains("OAS0045", "Pet", "Dog", "DOG", "retaining the enclosing declaration", "explicit branch mappings are not applied")
@@ -841,7 +841,7 @@ class AllOfDiscriminatorTest {
                 )
             }
 
-            val (output, _) = captureStandardOutput { spec.toFeature() }
+            val (output, _) = spec.toLenientFeatureWithReport()
             val enclosingConflicts = output.lines().filter { it.contains("enclosing declaration at components.schemas.Pet") }
 
             assertThat(enclosingConflicts).hasSize(2)
@@ -884,8 +884,20 @@ class AllOfDiscriminatorTest {
             return spec
         }
 
-        private fun parse(spec: String, lenient: Boolean = false): Feature =
-            OpenApiSpecification.fromYAML(spec, "discriminator_declarations.yaml", lenientMode = lenient).toFeature()
+        private fun parse(spec: String, lenient: Boolean = false): Feature {
+            val openApiSpec = OpenApiSpecification.fromYAML(spec, "discriminator_declarations.yaml")
+            return if (lenient) openApiSpec.toFeatureLenient().first else openApiSpec.toFeature()
+        }
+
+        private fun parseLenientWithReport(spec: String): Pair<String, Feature> {
+            val (feature, diagnostics) = OpenApiSpecification.fromYAML(spec, "discriminator_declarations.yaml").toFeatureLenient()
+            return diagnostics.reportString() to feature
+        }
+
+        private fun OpenApiSpecification.toLenientFeatureWithReport(): Pair<String, Feature> {
+            val (feature, diagnostics) = toFeatureLenient()
+            return diagnostics.reportString() to feature
+        }
 
         private fun responsePattern(feature: Feature) = feature.scenarios.single().httpResponsePattern.body
         private fun resolver(feature: Feature) = Resolver(newPatterns = feature.scenarios.single().patterns)
@@ -1571,7 +1583,7 @@ class AllOfDiscriminatorTest {
                     propertyName: "type"
                     mapping:
                       "bike": "#/components/schemas/SideCar"
-        """.trimIndent(), "", lenientMode = true).toFeature()
+        """.trimIndent(), "").toFeatureLenient().first
 
         HttpStub(feature, port = testPort()).use { stub ->
             stub.client.execute(HttpRequest("POST", "/vehicle", body = parsedJSONObject("""{"type": "car", "seatingCapacity": 4, "gearType": "MT"}"""))).let {

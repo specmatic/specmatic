@@ -1403,6 +1403,107 @@ class YamlToPatternTests {
                         assertFailure(petPattern.match(mapOf("petType" to "dog", "age" to 4), resolver))
                         assertFailure(petPattern.match(mapOf("petType" to "bird", "name" to "Tweety"), resolver))
                     }
+                },
+                multiVersionCompositeCase(name = "discriminator oneOf with multiple aliases targeting the same schema", OpenApiVersion.OAS30, OpenApiVersion.OAS31) {
+                    schema("Dog") {
+                        schema {
+                            put("type", "object")
+                            put("properties", mapOf("petType" to mapOf("type" to "string"), "breed" to mapOf("type" to "string")))
+                            put("required", listOf("petType", "breed"))
+                        }
+                    }
+                    schema("Cat") {
+                        schema {
+                            put("type", "object")
+                            put("properties", mapOf("petType" to mapOf("type" to "string"), "furColour" to mapOf("type" to "string")))
+                            put("required", listOf("petType", "furColour"))
+                        }
+                    }
+                    schema("Pet") {
+                        schema {
+                            put("oneOf", listOf(mapOf("\$ref" to "#/components/schemas/Dog"), mapOf("\$ref" to "#/components/schemas/Cat")))
+                            put("discriminator", mapOf(
+                                "propertyName" to "petType",
+                                "mapping" to mapOf(
+                                    "DOG" to "#/components/schemas/Dog",
+                                    "CANINE" to "#/components/schemas/Dog",
+                                    "CAT" to "#/components/schemas/Cat"
+                                )
+                            ))
+                        }
+                    }
+                    validate { patterns, resolver ->
+                        val petPattern = patterns.getValue("Pet")
+                        assertSuccess(petPattern.match(mapOf("petType" to "DOG", "breed" to "Beagle"), resolver))
+                        assertSuccess(petPattern.match(mapOf("petType" to "CANINE", "breed" to "Beagle"), resolver))
+                        assertSuccess(petPattern.match(mapOf("petType" to "CAT", "furColour" to "Grey"), resolver))
+                        assertFailure(petPattern.match(mapOf("petType" to "DOG", "furColour" to "Grey"), resolver))
+                    }
+                },
+                multiVersionCompositeCase(name = "discriminator anyOf with explicit mappings", OpenApiVersion.OAS30, OpenApiVersion.OAS31) {
+                    schema("Dog") {
+                        schema {
+                            put("type", "object")
+                            put("properties", mapOf("petType" to mapOf("type" to "string"), "breed" to mapOf("type" to "string")))
+                            put("required", listOf("petType", "breed"))
+                        }
+                    }
+                    schema("Cat") {
+                        schema {
+                            put("type", "object")
+                            put("properties", mapOf("petType" to mapOf("type" to "string"), "furColour" to mapOf("type" to "string")))
+                            put("required", listOf("petType", "furColour"))
+                        }
+                    }
+                    schema("Pet") {
+                        schema {
+                            put("anyOf", listOf(mapOf("\$ref" to "#/components/schemas/Dog"), mapOf("\$ref" to "#/components/schemas/Cat")))
+                            put("discriminator", mapOf(
+                                "propertyName" to "petType",
+                                "mapping" to mapOf("DOG" to "#/components/schemas/Dog", "CAT" to "#/components/schemas/Cat")
+                            ))
+                        }
+                    }
+                    validate { patterns, resolver ->
+                        val petPattern = patterns.getValue("Pet")
+                        assertSuccess(petPattern.match(mapOf("petType" to "DOG", "breed" to "Beagle"), resolver))
+                        assertSuccess(petPattern.match(mapOf("petType" to "CAT", "furColour" to "Grey"), resolver))
+                        assertFailure(petPattern.match(mapOf("petType" to "DOG", "furColour" to "Grey"), resolver))
+                    }
+                },
+                multiVersionCompositeCase(name = "discriminator oneOf branch with subset of root mappings", OpenApiVersion.OAS30, OpenApiVersion.OAS31) {
+                    schema("Dog") {
+                        schema {
+                            put("type", "object")
+                            put("properties", mapOf("petType" to mapOf("type" to "string"), "breed" to mapOf("type" to "string")))
+                            put("required", listOf("petType", "breed"))
+                            put("discriminator", mapOf(
+                                "propertyName" to "petType",
+                                "mapping" to mapOf("DOG" to "#/components/schemas/Dog")
+                            ))
+                        }
+                    }
+                    schema("Cat") {
+                        schema {
+                            put("type", "object")
+                            put("properties", mapOf("petType" to mapOf("type" to "string"), "furColour" to mapOf("type" to "string")))
+                            put("required", listOf("petType", "furColour"))
+                        }
+                    }
+                    schema("Pet") {
+                        schema {
+                            put("oneOf", listOf(mapOf("\$ref" to "#/components/schemas/Dog"), mapOf("\$ref" to "#/components/schemas/Cat")))
+                            put("discriminator", mapOf(
+                                "propertyName" to "petType",
+                                "mapping" to mapOf("DOG" to "#/components/schemas/Dog", "CAT" to "#/components/schemas/Cat")
+                            ))
+                        }
+                    }
+                    validate { patterns, resolver ->
+                        val petPattern = patterns.getValue("Pet")
+                        assertSuccess(petPattern.match(mapOf("petType" to "DOG", "breed" to "Beagle"), resolver))
+                        assertSuccess(petPattern.match(mapOf("petType" to "CAT", "furColour" to "Grey"), resolver))
+                    }
                 }
             ).flatten().stream()
         }

@@ -649,7 +649,10 @@ data class JSONObjectPattern(
         val candidateDiscriminatorValue = try {
             discriminatorPattern.parse(discriminatorValue, resolver)
         } catch (e: ContractException) {
-            return e.asReturnValue<Pattern>("""Could not parse discriminator mapping value "$discriminatorValue" for property "$discriminatorPropertyName"""")
+            return HasFailure(
+                e.failure().breadCrumb(discriminatorPropertyName),
+                message = """Could not parse discriminator mapping value "$discriminatorValue" for property "$discriminatorPropertyName""""
+            )
         }
         val matchResult = discriminatorPattern.matches(candidateDiscriminatorValue, resolver)
 
