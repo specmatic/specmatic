@@ -3404,15 +3404,15 @@ class OpenApiSpecification(
         }
 
         val nullable = if (schema.oneOf.any { nullableEmptyObject(it) }) listOf(NullPattern) else emptyList()
-        validateDiscriminatorMappingValues(schema.discriminator, discriminatorMappings, candidatePatterns, collectorContext)
+        val validDiscriminatorMappings = validateDiscriminatorMappingValues(schema.discriminator, discriminatorMappings, candidatePatterns, collectorContext)
 
         return AnyPattern(
             candidatePatterns.plus(nullable),
             typeAlias = "(${patternName})",
             discriminator = Discriminator.create(
                 discriminatorProperty = schema.discriminator?.propertyName,
-                discriminatorValues = discriminatorMappings.keys.toSet(),
-                mapping = discriminatorMappings,
+                discriminatorValues = validDiscriminatorMappings.keys.toSet(),
+                mapping = validDiscriminatorMappings,
             ),
         ).let {
             cacheComponentPattern(patternName, it)
@@ -3504,15 +3504,15 @@ class OpenApiSpecification(
             }
         }
 
-        validateDiscriminatorMappingValues(schema.discriminator, discriminatorMappings, candidatePatterns, collectorContext)
+        val validDiscriminatorMappings = validateDiscriminatorMappingValues(schema.discriminator, discriminatorMappings, candidatePatterns, collectorContext)
 
         return AnyOfPattern(
             pattern = ensureAllObjectPatternsHaveAdditionalProperties(candidatePatterns),
             typeAlias = "($patternName)",
             discriminator = Discriminator.create(
                 discriminatorProperty = schema.discriminator?.propertyName,
-                discriminatorValues = discriminatorMappings.keys.toSet(),
-                mapping = discriminatorMappings,
+                discriminatorValues = validDiscriminatorMappings.keys.toSet(),
+                mapping = validDiscriminatorMappings,
             ),
         ).let {
             cacheComponentPattern(patternName, it)
@@ -3568,19 +3568,21 @@ class OpenApiSpecification(
         mappings: Map<String, String>,
         candidatePatterns: List<Pattern>,
         collectorContext: CollectorContext
-    ) {
-        val propertyName = discriminator?.propertyName ?: return
+    ): Map<String, String> {
+        val propertyName = discriminator?.propertyName ?: return mappings
         val resolver = Resolver(newPatterns = patterns)
         val objectPatterns = candidatePatterns.map { resolvedHop(it, resolver) }.filterIsInstance<JSONObjectPattern>()
 
-        mappings.forEach { (value, reference) ->
+        return mappings.filter { (value, reference) ->
             val componentName = componentNameFromReference(reference)
+            var isValid = true
 
             objectPatterns.filter { it.typeAlias == "($componentName)" }.forEach patternLoop@ { pattern ->
                 if (propertyName !in pattern.pattern && "$propertyName?" !in pattern.pattern) {
                     collectorContext.at("discriminator").at("mapping").at(value).record(
                         message = """Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value". In lenient mode, keeping the schema unchanged."""
                     )
+                    isValid = false
                     return@patternLoop
                 }
 
@@ -3600,8 +3602,11 @@ class OpenApiSpecification(
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
                         message = """Discriminator mapping value "$value" violates the schema for property "$propertyName" in "$componentName": ${failure.reportString()}"""
                     )
+                    isValid = false
                 }
             }
+
+            isValid
         }
     }
 

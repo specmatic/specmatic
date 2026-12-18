@@ -657,6 +657,12 @@ class AllOfDiscriminatorTest {
             assertThat(output).contains("TIGER", "petType")
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"CAT","furColour":"Grey"}"""), resolver(feature)).isSuccess()).isTrue()
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"TIGER","furColour":"Orange"}"""), resolver(feature)).isSuccess()).isFalse()
+            val resolver = resolver(feature)
+            val generatedItems = (io.specmatic.core.pattern.resolvedHop(pattern, resolver) as io.specmatic.core.pattern.SubSchemaCompositePattern)
+                .generateForEveryDiscriminatorValue(resolver)
+            assertThat(generatedItems.map { it.discriminatorValue })
+                .containsExactlyInAnyOrder("Dog", "CAT")
+                .doesNotContain("TIGER")
         }
 
         @ParameterizedTest
