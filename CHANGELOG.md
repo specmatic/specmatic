@@ -32,7 +32,7 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
-## 2.58.2
+## 2.58.2 (2026-12-19)
 
 ### Added
 
