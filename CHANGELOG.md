@@ -40,7 +40,7 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ### Fixed
 
-- When explicit discriminator mappings conflict with an inherited discriminator that uses schema names, strict mode rejects the specification and reports the conflict.
+- When explicit discriminator mappings conflict with an inherited discriminator that uses schema names, Specmatic now rejects the specification and reports the conflict.
 - Multiple discriminator values can now select the same payload schema in `oneOf` and `anyOf` definitions (for example, both `CAT` and `TIGER` can select `Cat`).
 - Discriminator mappings now respect the field's allowed values, such as an `enum`. Generated examples use only allowed values, and validation reports mappings that fall outside those constraints.
 
