@@ -36,14 +36,13 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ### Added
 
-- OpenAPI discriminator parsing now reports `OAS0045` (error in strict mode, warning in lenient mode) when discriminator declarations conflict across `allOf`, `oneOf`, or `anyOf` schemas, when a mapped schema is missing the discriminator property, or when a mapped discriminator value violates the property's schema.
+- OpenAPI validation now reports `OAS0045` for conflicting discriminator definitions, schemas missing the field used to select a payload type, or discriminator mappings that use values the field does not allow.
 
 ### Fixed
 
-- Explicit `discriminator.mapping` declarations on `allOf`, `oneOf`, and `anyOf` schemas are no longer overridden by an implicit discriminator (without `mapping`) on a base schema.
-- `oneOf` and `anyOf` schemas now keep all discriminator aliases that map to the same schema (for example, both `CAT` and `TIGER` mapping to `Cat`), and preserve matching discriminator values when generating or fixing `anyOf` payloads.
-- Applying explicit discriminator mappings now keeps the property's existing constraints (such as `enum`), only generating examples for allowed values and rejecting values outside those constraints.
-- Recursive schemas with discriminators now keep all discriminator alternatives during pattern resolution.
+- When explicit discriminator mappings conflict with an inherited discriminator that uses schema names, strict mode rejects the specification and reports the conflict.
+- Multiple discriminator values can now select the same payload schema in `oneOf` and `anyOf` definitions (for example, both `CAT` and `TIGER` can select `Cat`).
+- Discriminator mappings now respect the field's allowed values, such as an `enum`. Generated examples use only allowed values, and validation reports mappings that fall outside those constraints.
 
 ## 2.58.1 (2026-12-17)
 
