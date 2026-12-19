@@ -36,7 +36,7 @@ dependencies {
         exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
         exclude(group = "com.fasterxml.jackson.module", module = "jackson-module-kotlin")
     }
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.0")
+    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
     implementation("com.jayway.jsonpath:json-path:2.10.0")
 
     implementation("io.zenwave360:json-schema-ref-parser-jvm:0.9.12")
@@ -55,12 +55,12 @@ dependencies {
         exclude(group = "org.apache.sshd", module = "sshd-common")
         exclude(group = "org.apache.sshd", module = "sshd-core")
     }
-    implementation("com.fasterxml.jackson.core:jackson-core:2.23.0")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    implementation("com.fasterxml.jackson.core:jackson-core:2.23.1")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
 
     implementation("com.flipkart.zjsonpatch:zjsonpatch:0.4.16")
 
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
 
     implementation("io.swagger.parser.v3:swagger-parser:${project.property("swaggerParserVersion")}")
 
