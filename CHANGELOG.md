@@ -32,18 +32,32 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+## 2.58.2 (2026-12-19)
+
 ### Added
 
-- OpenAPI discriminator parsing now reports `OAS0045` (error in strict mode, warning in lenient mode) when discriminator declarations conflict across `allOf`, `oneOf`, or `anyOf` schemas, when a mapped schema is missing the discriminator property, or when a mapped discriminator value violates the property's schema.
+- OpenAPI validation now reports `OAS0045` for conflicting discriminator definitions, schemas missing the field used to select a payload type, or discriminator mappings that use values the field does not allow.
 
 ### Fixed
 
-- Explicit `discriminator.mapping` declarations on `allOf`, `oneOf`, and `anyOf` schemas are no longer overridden by an implicit discriminator (without `mapping`) on a base schema.
-- `oneOf` and `anyOf` schemas now keep all discriminator aliases that map to the same schema (for example, both `CAT` and `TIGER` mapping to `Cat`), and preserve matching discriminator values when generating or fixing `anyOf` payloads.
-- Applying explicit discriminator mappings now keeps the property's existing constraints (such as `enum`), only generating examples for allowed values and rejecting values outside those constraints.
-- Recursive schemas with discriminators now keep all discriminator alternatives during pattern resolution.
-- Contract tests for WSDL services with `schemaResiliencyTests: all` no longer stop with `Premature end of file` after the positive tests. For WSDL operations, `all` now behaves like `positiveOnly`: a WSDL cannot declare the 4xx response a negative test is verified against, so negative SOAP tests are not generated.
-- WSDL mocks whose specification path is configured as a relative path (for example `./contracts/service.wsdl`) now start on the base URL configured for them instead of falling back to the default port 9000.
+- When explicit discriminator mappings conflict with an inherited discriminator that uses schema names, Specmatic now rejects the specification and reports the conflict.
+- Multiple discriminator values can now select the same payload schema in `oneOf` and `anyOf` definitions (for example, both `CAT` and `TIGER` can select `Cat`).
+- Discriminator mappings now respect the field's allowed values, such as an `enum`. Generated examples use only allowed values, and validation reports mappings that fall outside those constraints.
+
+## 2.58.1 (2026-12-17)
+
+### Added
+
+- The MCP server advertises resource support and notifies server-aware tool providers when it is ready, allowing providers to register resources with the running server.
+
+### Fixed
+
+- Specmatic now runs positive resiliency tests for WSDL services with `schemaResiliencyTests` enabled.
+- Fixed an issue that prevented MCP from starting WSDL mocks on the configured port.
+
+### Security
+
+- Updated bundled Apache SSHD dependencies and corrected Netty and Jackson dependency selection to address vulnerabilities in Git-over-SSH, HTTP/TLS, and JSON handling dependencies.
 
 ## 2.58.0 (2026-12-02)
 
