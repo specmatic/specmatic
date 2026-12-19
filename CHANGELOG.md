@@ -52,8 +52,8 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ### Fixed
 
-- Contract tests for WSDL services with `schemaResiliencyTests: all` no longer stop with `Premature end of file` after the positive tests. For WSDL operations, `all` now behaves like `positiveOnly`: a WSDL cannot declare the 4xx response a negative test is verified against, so negative SOAP tests are not generated.
-- WSDL mocks whose specification path is configured as a relative path (for example `./contracts/service.wsdl`) now start on the base URL configured for them instead of falling back to the default port 9000.
+- Specmatic now runs positive resiliency tests for WSDL services with `schemaResiliencyTests` enabled.
+- Fixed an issue that prevented MCP from starting WSDL mocks on the configured port.
 
 ### Security
 
