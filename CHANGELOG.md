@@ -38,11 +38,6 @@ Each release section should stand on its own and describe the behavior shipped i
 
 - OpenAPI discriminator parsing now reports `OAS0045` (error in strict mode, warning in lenient mode) when discriminator declarations conflict across `allOf`, `oneOf`, or `anyOf` schemas, when a mapped schema is missing the discriminator property, or when a mapped discriminator value violates the property's schema.
 
-### Changed
-
-- OpenAPI conversion, example validation, and backward compatibility checks use consistent specification diagnostics: warnings are reported without stopping execution, while specifications containing errors are rejected. Diagnostic handling can be customized through a service-loaded `SpecificationDiagnosticHandler`.
-- The CLI `test`, `stub`, and `examples validate` commands no longer expose the `--lenient` option.
-
 ### Fixed
 
 - Explicit `discriminator.mapping` declarations on `allOf`, `oneOf`, and `anyOf` schemas are no longer overridden by an implicit discriminator (without `mapping`) on a base schema.
