@@ -32,9 +32,16 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+## 2.58.2
+
 ### Added
 
 - OpenAPI discriminator parsing now reports `OAS0045` (error in strict mode, warning in lenient mode) when discriminator declarations conflict across `allOf`, `oneOf`, or `anyOf` schemas, when a mapped schema is missing the discriminator property, or when a mapped discriminator value violates the property's schema.
+
+### Changed
+
+- OpenAPI conversion, example validation, and backward compatibility checks use consistent specification diagnostics: warnings are reported without stopping execution, while specifications containing errors are rejected. Diagnostic handling can be customized through a service-loaded `SpecificationDiagnosticHandler`.
+- The CLI `test`, `stub`, and `examples validate` commands no longer expose the `--lenient` option.
 
 ### Fixed
 
@@ -42,8 +49,21 @@ Each release section should stand on its own and describe the behavior shipped i
 - `oneOf` and `anyOf` schemas now keep all discriminator aliases that map to the same schema (for example, both `CAT` and `TIGER` mapping to `Cat`), and preserve matching discriminator values when generating or fixing `anyOf` payloads.
 - Applying explicit discriminator mappings now keeps the property's existing constraints (such as `enum`), only generating examples for allowed values and rejecting values outside those constraints.
 - Recursive schemas with discriminators now keep all discriminator alternatives during pattern resolution.
+
+## 2.58.1 (2026-12-17)
+
+### Added
+
+- The MCP server advertises resource support and notifies server-aware tool providers when it is ready, allowing providers to register resources with the running server.
+
+### Fixed
+
 - Contract tests for WSDL services with `schemaResiliencyTests: all` no longer stop with `Premature end of file` after the positive tests. For WSDL operations, `all` now behaves like `positiveOnly`: a WSDL cannot declare the 4xx response a negative test is verified against, so negative SOAP tests are not generated.
 - WSDL mocks whose specification path is configured as a relative path (for example `./contracts/service.wsdl`) now start on the base URL configured for them instead of falling back to the default port 9000.
+
+### Security
+
+- Updated bundled Apache SSHD dependencies and corrected Netty and Jackson dependency selection to address vulnerabilities in Git-over-SSH, HTTP/TLS, and JSON handling dependencies.
 
 ## 2.58.0 (2026-12-02)
 
