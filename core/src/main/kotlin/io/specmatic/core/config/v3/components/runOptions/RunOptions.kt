@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonCreator
 import com.fasterxml.jackson.annotation.JsonIgnore
 import io.specmatic.core.config.SpecmaticSpecConfig
 import io.specmatic.core.config.v3.ApplicableProtocolConfig
+import io.specmatic.core.config.v3.FixturesConfig
 import io.specmatic.core.config.v3.ValueWithContext
 import io.specmatic.core.config.v3.ServerOrigin
 import io.specmatic.core.config.v3.ValidationContext
@@ -281,10 +282,22 @@ private fun <T : IRunOptionSpecification> List<T>?.collectSpecIds(): Set<String>
 }
 
 private fun IRunOptions.validate(context: ValidationContext): List<ConfigValidationOutput> {
-    if (this !is ConfigWithCert) return emptyList()
-    val certOrReference = this.cert ?: return emptyList()
-    return context.child("cert").check(
-        reference = certOrReference,
-        resolve = { value, resolver -> value.resolveElseThrow<HttpsConfiguration>(resolver) },
-    )
+    val certErrors = if (this is ConfigWithCert) {
+        this.cert?.let { certOrReference ->
+            context.child("cert").check(
+                reference = certOrReference,
+                resolve = { value, resolver -> value.resolveElseThrow<HttpsConfiguration>(resolver) },
+            )
+        }.orEmpty()
+    } else {
+        emptyList()
+    }
+
+    val fixturesErrors = if (this is ConfigWithFixtures) {
+        this.fixtures?.validate(context.child("fixtures")).orEmpty()
+    } else {
+        emptyList()
+    }
+
+    return certErrors + fixturesErrors
 }

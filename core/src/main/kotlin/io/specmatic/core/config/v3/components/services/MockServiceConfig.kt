@@ -14,7 +14,9 @@ import io.specmatic.core.config.v3.RefOrValueResolver
 import io.specmatic.core.config.v3.ServerOrigin
 import io.specmatic.core.config.v3.SpecmaticConfigV3Resolver
 import io.specmatic.core.config.v3.components.ExampleDirectories
+import io.specmatic.core.CertRegistry
 import io.specmatic.core.config.v3.components.runOptions.ConfigWithCert
+import io.specmatic.core.config.v3.components.runOptions.ConfigWithFixtures
 import io.specmatic.core.config.v3.components.runOptions.IRunOptions
 import io.specmatic.core.config.v3.components.runOptions.MockRunOptions
 import io.specmatic.core.config.v3.components.runOptions.OpenApiMockConfig
@@ -208,6 +210,20 @@ data class MockServiceConfig(val services: List<Value>, val data: Data? = null, 
                     Pair(baseUrl, runCert)
                 }
             }
+        }
+    }
+
+    @JsonIgnore
+    fun getFixturesCerts(
+        resolver: RefOrValueResolver,
+        specType: SpecType,
+        configDirectory: File,
+    ): CertRegistry {
+        return services.fold(CertRegistry.empty()) { registry, entry ->
+            val service = entry.service.resolveElseThrow(resolver)
+            val runOptions = getRunOptions(service, resolver, specType) ?: return@fold registry
+            val fixtures = (runOptions as? ConfigWithFixtures)?.fixtures ?: return@fold registry
+            fixtures.addCertsTo(registry, resolver, configDirectory)
         }
     }
 

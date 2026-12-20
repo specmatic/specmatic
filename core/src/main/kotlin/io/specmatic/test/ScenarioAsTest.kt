@@ -22,6 +22,7 @@ import io.specmatic.core.pattern.ReturnValue
 import io.specmatic.core.substitution.SubstitutionImpl
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.test.ContractTest.Companion.updateBasedOnResponseIfNegativeGeneration
+import io.specmatic.core.config.v3.components.runOptions.RunOptionType
 import io.specmatic.test.fixtures.FixtureExecutionMetadata
 import io.specmatic.test.interceptor.ContractTestInterceptor
 import io.specmatic.test.interceptor.InterceptResult
@@ -72,7 +73,12 @@ data class ScenarioAsTest(
     private var endTime: Instant? = null
     private val matcherEngine: MatcherEngine? by lazy { MatcherEngine.load() }
     private val interceptor: ContractTestInterceptor? by lazy { ContractTestInterceptor.load() }
-    private val fixtureExecutionMetadata: FixtureExecutionMetadata = FixtureExecutionMetadata.from(scenario, feature.specmaticConfig)
+    private val fixtureExecutionMetadata: FixtureExecutionMetadata = FixtureExecutionMetadata.from(
+        testScenario = scenario,
+        specmaticConfig = feature.specmaticConfig,
+        specType = SpecType.OPENAPI,
+        runOptionType = RunOptionType.TEST,
+    )
 
     override fun toScenarioMetadata() = scenario.toScenarioMetadata()
 

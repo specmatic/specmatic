@@ -19,6 +19,8 @@ import io.specmatic.core.config.v3.components.runOptions.IRunOptions
 import io.specmatic.core.config.v3.components.runOptions.OpenApiTestConfig
 import io.specmatic.core.config.v3.components.runOptions.TestRunOptions
 import io.specmatic.core.config.v3.components.runOptions.ConfigWithCert
+import io.specmatic.core.config.v3.components.runOptions.ConfigWithFixtures
+import io.specmatic.core.CertRegistry
 import io.specmatic.core.config.v3.components.settings.TestSettings
 import io.specmatic.core.config.v3.components.sources.SourceV3
 import io.specmatic.core.config.v3.determineSpecTypeFor
@@ -160,6 +162,17 @@ data class TestServiceConfig(val service: RefOrValue<CommonServiceConfig<TestRun
                 Pair(baseUrl, runCert)
             }
         }
+    }
+
+    @JsonIgnore
+    fun getFixturesCerts(
+        resolver: RefOrValueResolver,
+        specType: SpecType,
+        configDirectory: File,
+    ): CertRegistry {
+        val runOptions = getRunOptions(resolver, specType) ?: return CertRegistry.empty()
+        val fixtures = (runOptions as? ConfigWithFixtures)?.fixtures ?: return CertRegistry.empty()
+        return fixtures.addCertsTo(CertRegistry.empty(), resolver, configDirectory)
     }
 
     fun copyResiliencyTestsConfig(resolver: RefOrValueResolver, resiliencyTestSuite: ResiliencyTestSuite): TestServiceConfig {

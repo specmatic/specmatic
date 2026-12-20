@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
+import io.specmatic.core.config.v3.FixturesConfig
 import io.specmatic.core.config.v3.ServerOrigin
 import io.specmatic.core.config.v3.ValidationContext
 import io.specmatic.core.config.ConfigPathMapper
@@ -44,11 +45,13 @@ sealed interface ProtobufRunOptions : IRunOptions {
 @JsonTypeInfo(use = JsonTypeInfo.Id.NONE)
 data class ProtobufTestConfig(
     override val type: RunOptionType? = null,
+    override val fixtures: FixturesConfig? = null,
     override val specs: List<RunOptionsSpecifications>? = null,
     @JsonIgnore private val _config: MutableMap<String, Any> = linkedMapOf()
-) : ProtobufRunOptions {
+) : ProtobufRunOptions, ConfigWithFixtures {
     override fun mapPaths(mapper: ConfigPathMapper, configDirectory: File): ProtobufTestConfig = copy(
         _config = config.mapImportPaths(mapper, configDirectory).toMutableMap(),
+        fixtures = fixtures?.mapPaths(mapper.child("fixtures"), configDirectory),
         specs = specs?.mapIndexed { index, spec ->
             spec.mapPaths(mapper.child("specs").child(index), configDirectory)
         },
@@ -72,9 +75,10 @@ data class ProtobufTestConfig(
 @JsonTypeInfo(use = JsonTypeInfo.Id.NONE)
 data class ProtobufMockConfig(
     override val type: RunOptionType? = null,
+    override val fixtures: FixturesConfig? = null,
     override val specs: List<RunOptionsSpecifications>? = null,
     @JsonIgnore private val _config: MutableMap<String, Any> = linkedMapOf()
-) : ProtobufRunOptions {
+) : ProtobufRunOptions, ConfigWithFixtures {
     override fun validateForSpecFile(specFile: File, definition: SpecificationDefinition, validationContext: ValidationContext): List<ConfigValidationOutput> {
         return validateProtocolConfigForSpecFile(
             specFile = specFile,
@@ -86,6 +90,7 @@ data class ProtobufMockConfig(
 
     override fun mapPaths(mapper: ConfigPathMapper, configDirectory: File): ProtobufMockConfig = copy(
         _config = config.mapImportPaths(mapper, configDirectory).toMutableMap(),
+        fixtures = fixtures?.mapPaths(mapper.child("fixtures"), configDirectory),
         specs = specs?.mapIndexed { index, spec ->
             spec.mapPaths(mapper.child("specs").child(index), configDirectory)
         },

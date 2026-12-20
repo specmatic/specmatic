@@ -1010,6 +1010,12 @@ data class SpecmaticConfigV1V2Common(
     }
 
     @JsonIgnore
+    override fun getTestFixturesHttpsConfiguration(specType: SpecType): CertRegistry = CertRegistry.empty()
+
+    @JsonIgnore
+    override fun getMockFixturesHttpsConfiguration(specType: SpecType): CertRegistry = CertRegistry.empty()
+
+    @JsonIgnore
     override fun getStubGracefulRestartTimeoutInMilliseconds(): Long? {
         return getStubConfiguration(this).getGracefulRestartTimeoutInMilliseconds()
     }
