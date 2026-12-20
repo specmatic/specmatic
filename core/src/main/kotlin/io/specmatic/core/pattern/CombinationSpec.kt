@@ -1,22 +1,13 @@
 package io.specmatic.core.pattern
 
 /**
- * Provides utility access to all combinations of multiple sets of candidate values. Represented as the cartesian
- * product of all sets where each combination is represented as a numerical index from 0 to (MAX_COMBOS - 1).
+ * Streams priority rows first, then the remaining Cartesian product in key order.
+ * Candidate sequences must be repeatable and stable so they can be restarted without
+ * caching their contents. Each traversal keeps only one cursor per nonempty key.
  *
- * Supports sequential iteration over all combinations, which is used to test as many combinations as possible.
+ * Equal values at distinct candidate positions remain distinct choices.
  *
- * Supports translating a combination of candidate values to an index, which is used to first test priority combinations
- * (and to remember these when later iterating remaining combinations to not double-include these priority combinations)
- *
- * See <a href="https://softwareengineering.stackexchange.com/questions/228478/testing-all-combinations"> this
- * stackoverflow article</a> accepted answer. A notable difference is that our representation is reversed such that
- * a sequential iteration produces all combinations with the first candidate value of the first set before producing
- * all combinations using the second candidate value of the first set, and so on for each subsequent value and set.
- *
- * Note: This code now returns a sequence instead of a list, and no longer calculates up-front the max size of any
- * sequence. There are significant changes to how it works. However, it continues to prioritise combinations in the
- * same way as before.
+ * https://softwareengineering.stackexchange.com/questions/228478/testing-all-combinations
  */
 class CombinationSpec<ValueType>(
     keyToCandidatesOrig: Map<String, Sequence<ReturnValue<ValueType>>>,
@@ -36,76 +27,86 @@ class CombinationSpec<ValueType>(
 
     val selectedCombinations: Sequence<ReturnValue<Map<String, ValueType>>> = toSelectedCombinations(keyToCandidates, maxCombinations)
 
-    fun <ValueType> toSelectedCombinations(rawPatternCollection: Map<String, Sequence<ReturnValue<ValueType>>>, maxCombinations: Int): Sequence<ReturnValue<Map<String, ValueType>>> {
-        val iterators = rawPatternCollection.mapValues { it.value.iterator() }.filterValues { it.hasNext() }
-        if (iterators.isEmpty()) return emptySequence()
+    fun <T> toSelectedCombinations(
+        rawPatternCollection: Map<String, Sequence<ReturnValue<T>>>,
+        maxCombinations: Int
+    ): Sequence<ReturnValue<Map<String, T>>> = sequence {
+        val columns = rawPatternCollection.entries.asSequence().mapNotNull { (key, candidates) ->
+            val iterator = candidates.iterator()
+            if (iterator.hasNext()) key to Column(candidates, iterator) else null
+        }.toMap()
+        val cursors = columns.values
+        if (cursors.isEmpty()) return@sequence
 
-        val cachedValues = iterators.mapValues { mutableListOf<ReturnValue<ValueType>>() }
-        val prioritisedGenerations = mutableSetOf<ReturnValue<Map<String, ValueType>>>()
-        val ranOut = cachedValues.mapValues { false }.toMutableMap()
+        var priorityRow = 0
+        while (true) {
+            yield(columns.row())
 
-        return sequence {
-            var ctr = 0
+            // Only columns still on their first pass can extend the priority phase.
+            if (cursors.none { it.index == priorityRow && it.hasNext() }) break
+            cursors.forEach { it.advanceOrRestart() }
+            priorityRow++
+        }
 
-            while (true) {
-                val nextValue: Map<String, ReturnValue<ValueType>> = iterators.mapValues { (key, iterator) ->
-                    val nextValueFromIterator = if (iterator.hasNext()) {
-                        val value = iterator.next()
-
-                        cachedValues.getValue(key).add(value)
-
-                        value
-                    } else {
-                        ranOut[key] = true
-
-                        val cachedValuesForKey = cachedValues.getValue(key)
-                        val value = cachedValuesForKey[ctr % cachedValuesForKey.size]
-
-                        value
-                    }
-
-                    nextValueFromIterator
-                }
-
-                val _nextValue: ReturnValue<Map<String, ValueType>> = nextValue.mapFold()
-
-                if(ranOut.all { it.value })
-                    break
-
-                ctr ++
-
-                yield(_nextValue)
-                prioritisedGenerations.add(_nextValue)
-
-                if(prioritisedGenerations.size == maxCombinations)
-                    break
+        if (cursors.count { it.size > 1 } < 2) return@sequence
+        cursors.forEach { it.restart() }
+        // The first product row was priority row zero. Carry from the right without
+        // computing the product size, which can overflow even a Long.
+        while (true) {
+            val pivot = cursors.lastOrNull { it.index + 1 < it.size } ?: break
+            pivot.advanceOrRestart()
+            var afterPivot = false
+            for (cursor in cursors) {
+                if (afterPivot) cursor.restart()
+                if (cursor === pivot) afterPivot = true
             }
 
-            if(prioritisedGenerations.size == maxCombinations)
-                return@sequence
+            // In priority row r, each index is r modulo its column size. A longest
+            // column never wraps in that phase, so the largest index recovers r.
+            val priorityIndex = cursors.maxOf { it.index }
+            if (cursors.all { it.index == priorityIndex % it.size }) continue
+            yield(columns.row())
+        }
+    }.take(maxCombinations)
 
-            val otherPatterns: Sequence<ReturnValue<Map<String, ValueType>>> = allCombinations(rawPatternCollection).map { it.mapFold() }
+    private class Column<T>(private val candidates: Sequence<T>, private var iterator: Iterator<T>) {
+        var value = iterator.next()
+            private set
+        var index = 0
+            private set
+        // The longest prefix seen is the exact size when the priority phase ends.
+        var size = 1
+            private set
 
-            val maxCountOfUnPrioritisedGenerations = maxCombinations - prioritisedGenerations.size
+        fun hasNext(): Boolean = iterator.hasNext()
 
-            // TODO Handle equality between return values to ignore the messages and breadcrumbs
-            val filtered = otherPatterns.filter { it !in prioritisedGenerations }
-            val limited = filtered.take(maxCountOfUnPrioritisedGenerations)
+        fun advanceOrRestart() {
+            if (iterator.hasNext()) {
+                value = iterator.next()
+                index++
+                size = maxOf(size, index + 1)
+            } else {
+                restart()
+            }
+        }
 
-            yieldAll(limited)
+        fun restart() {
+            if (size == 1) return
+            iterator = candidates.iterator()
+            value = iterator.next()
+            index = 0
         }
     }
 
-    private fun <ValueType> allCombinations(patternCollection: Map<String, Sequence<ValueType>>): Sequence<Map<String, ValueType>> {
-        if(patternCollection.isEmpty())
-            return sequenceOf(emptyMap())
-
-        val entry = patternCollection.entries.first()
-
-        val subsequentGenerations: Sequence<Map<String, ValueType>> = allCombinations(patternCollection - entry.key)
-
-        return entry.value.flatMap { value ->
-            subsequentGenerations.map { mapOf(entry.key to value) + it }
+    private fun <T> Map<String, Column<ReturnValue<T>>>.row(): ReturnValue<Map<String, T>> {
+        val row = linkedMapOf<String, T>()
+        var result: ReturnValue<Map<String, T>> = HasValue(row)
+        for ((key, column) in this) {
+            result = result.combine(column.value) { _, value ->
+                row[key] = value
+                row
+            }
         }
+        return result
     }
 }

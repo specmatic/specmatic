@@ -13,12 +13,12 @@ class CombinationSpecTest {
   }
 
   @Test
-  fun `empty list when no candidate sets supplied`() {
+  fun `empty sequence when no candidate sets supplied`() {
     val combinationSpec = CombinationSpec<Long>(mapOf(), 50)
     assertThat(
       combinationSpec.toSelectedCombinations(combinationSpec.keyToCandidates, 50)
-        .map { it.value }.toList()
- ).isEmpty()
+        .map { it.value }.asIterable()
+    ).isEmpty()
   }
 
   @Test
@@ -26,7 +26,7 @@ class CombinationSpecTest {
     val spec = CombinationSpec.from(mapOf("k1" to emptySequence(), "k2" to sequenceOf(21, 22)), 50)
     assertThat(
       spec.toSelectedCombinations(spec.keyToCandidates, 50)
-        .map { it.value }.toList()
+        .map { it.value }.asIterable()
     ).containsExactly(mapOf("k2" to 21), mapOf("k2" to 22))
   }
 
@@ -42,7 +42,7 @@ class CombinationSpecTest {
     )
     assertThat(
       spec.toSelectedCombinations(spec.keyToCandidates, 50)
-        .map { it.value }.toList()
+        .map { it.value }.asIterable()
     ).containsExactly(
       // Prioritized first
       mapOf("k1" to 12, "k2" to 25, "k3" to 39),
@@ -90,7 +90,7 @@ class CombinationSpecTest {
     )
     assertThat(
       spec.toSelectedCombinations(spec.keyToCandidates, 23)
-        .map { it.value }.toList()
+        .map { it.value }.asIterable()
     ).containsExactly(
       // Prioritized first
       mapOf("k1" to 12, "k2" to 25, "k3" to 39),
@@ -138,7 +138,7 @@ class CombinationSpecTest {
     )
     assertThat(
       spec.toSelectedCombinations(spec.keyToCandidates, 3)
-        .map { it.value }.toList()
+        .map { it.value }.asIterable()
     ).withFailMessage(
       spec.toSelectedCombinations(spec.keyToCandidates, 3)
         .map { it.value }.toString()
@@ -150,4 +150,43 @@ class CombinationSpecTest {
     )
   }
 
+  @Test
+  fun `only reads requested candidates and starts fresh for each traversal`() {
+    var reads = 0
+    val candidates = generateSequence(0) { it + 1 }.onEach { reads++ }
+    val rows = CombinationSpec.from(mapOf("n" to candidates), 3).selectedCombinations
+
+    assertThat(reads).isZero()
+    assertThat(rows.first().value["n"]).isZero()
+    assertThat(reads).isOne()
+    assertThat(rows.map { it.value["n"] }.asIterable()).containsExactly(0, 1, 2)
+    assertThat(reads).isEqualTo(4)
+  }
+
+  @Test
+  fun `empty columns are ignored throughout the product`() {
+    val rows = CombinationSpec.from(
+      mapOf("a" to sequenceOf(1, 2), "empty" to emptySequence(), "b" to sequenceOf(3, 4)), 10
+    ).selectedCombinations
+
+    assertThat(rows.map { it.value }.asIterable()).containsExactly(
+      mapOf("a" to 1, "b" to 3), mapOf("a" to 2, "b" to 4),
+      mapOf("a" to 1, "b" to 4), mapOf("a" to 2, "b" to 3)
+    )
+  }
+
+  @Test
+  fun `repeated values still respect the limit`() {
+    val rows = CombinationSpec.from(mapOf("n" to generateSequence(1) { 1 }), 3).selectedCombinations
+    assertThat(rows.take(4).count()).isEqualTo(3)
+  }
+
+  @Test
+  fun `wide products need neither recursion nor a representable product size`() {
+    val columns = (1..10000).asSequence().associate { it.toString() to sequenceOf(0, 1) }
+    val third = CombinationSpec.from(columns, 3).selectedCombinations.elementAt(2).value
+    assertThat(third.size).isEqualTo(columns.size)
+    assertThat(third["10000"]).isOne()
+    assertThat(third.values.sum()).isOne()
+  }
 }
