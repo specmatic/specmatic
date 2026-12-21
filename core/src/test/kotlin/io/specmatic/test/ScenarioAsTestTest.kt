@@ -10,7 +10,7 @@ import io.specmatic.core.FailureReason
 import io.specmatic.core.Feature
 import io.specmatic.core.utilities.Decision
 import io.specmatic.core.utilities.Reasoning
-import io.specmatic.core.BadRequestOrDefault
+import io.specmatic.core.ResponseExpectations
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.HttpHeadersPattern
 import io.specmatic.core.HttpRequestPattern
@@ -56,6 +56,9 @@ import io.specmatic.test.fixtures.FixtureScenarioType
 import io.specmatic.test.interceptor.ContractTestInterceptor
 import io.specmatic.test.interceptor.InterceptResult
 import io.specmatic.test.handlers.ResponseHandlerProvider
+import io.specmatic.test.handlers.ResponseHandler
+import io.specmatic.test.handlers.ResponseHandlerRegistry
+import io.specmatic.test.handlers.ResponseHandlingResult
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Nested
@@ -371,6 +374,62 @@ class ScenarioAsTestTest {
             val negativeContext = FixtureExecutionMetadata.from(scenario().copy(isNegative = true))
             assertThat(negativeContext.scenarioType).isEqualTo(FixtureScenarioType.NEGATIVE)
         }
+    }
+
+    @Test
+    fun `reports the response supplied by a handler override`() {
+        val json = expectationScenario(status = 200, contentType = "application/json")
+        val xml = expectationScenario(status = 200, contentType = "application/xml")
+        val scenario = json.copy(responseExpectations = ResponseExpectations(responsesByStatus = mapOf(200 to listOf(json, xml))))
+        val handled = HttpResponse(status = 200, headers = mapOf("Content-Type" to "application/xml"), body = StringValue("response"))
+
+        val handler = mockk<ResponseHandler>()
+        val registry = mockk<ResponseHandlerRegistry>()
+        every { registry.getHandlerFor(any(), any()) } returns handler
+        every { handler.handle(any(), any(), any(), any()) } returns ResponseHandlingResult.Continue(handled, handled)
+
+        val test = scenarioAsTest(scenario).copy(responseHandlerRegistry = registry)
+        val execution = test.runTest(fixedResponseExecutor(status = 202, body = "pending"))
+
+        assertThat(execution.result.isSuccess()).withFailMessage(execution.result.reportString()).isTrue()
+        assertThat(test.testResultRecord(execution).responseContentType).isEqualTo("application/xml")
+        verify(exactly = 1) { handler.handle(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `reports the selected representation when a response validator fails`() {
+        val json = expectationScenario(status = 200, contentType = "application/json")
+        val xml = expectationScenario(status = 200, contentType = "application/xml")
+
+        val scenario = json.copy(responseExpectations = ResponseExpectations(responsesByStatus = mapOf(200 to listOf(json, xml))))
+        val test = scenarioAsTest(scenario).plusValidator(object : ResponseValidator {
+            override fun validate(scenario: Scenario, httpResponse: HttpResponse): Result = Result.Failure("validator failed")
+        })
+
+        val execution = test.runTest(fixedResponseExecutor(status = 200, body = "response", headers = mapOf("Content-Type" to "application/xml")))
+        val record = test.testResultRecord(execution)
+
+        assertThat(execution.result.isSuccess()).isFalse()
+        assertThat(execution.result.reportString()).contains("validator failed")
+        assertThat(record.responseContentType).isEqualTo("application/xml")
+    }
+
+    @Test
+    fun `keeps the originating representation when execution has no response`() {
+        val json = expectationScenario(status = 200, contentType = "application/json")
+        val xml = expectationScenario(status = 200, contentType = "application/xml")
+        val scenario = json.copy(responseExpectations = ResponseExpectations(responsesByStatus = mapOf(200 to listOf(json, xml))))
+        val test = scenarioAsTest(scenario)
+
+        var reported: Scenario? = null
+        val execution = test.runTest(object : TestExecutor {
+            override fun execute(request: HttpRequest): HttpResponse = throw IllegalStateException("connection failed")
+            override fun postExecuteScenario(scenario: Scenario) { reported = scenario }
+        })
+
+        assertThat(execution.result.isSuccess()).isFalse()
+        assertThat(reported?.responseContentType).isEqualTo("application/json")
+        assertThat(test.testResultRecord(execution).responseContentType).isEqualTo("application/json")
     }
 
     @Test
@@ -786,7 +845,7 @@ class ScenarioAsTestTest {
         val baseScenario = expectationScenario(status = 200, contentType = "application/json")
         return baseScenario.copy(
             isNegative = true,
-            badRequestOrDefault = BadRequestOrDefault(badRequestResponses = expectedResponses, defaultResponses = defaultResponses)
+            responseExpectations = ResponseExpectations(responsesByStatus = expectedResponses, defaultResponses = defaultResponses)
         )
     }
 

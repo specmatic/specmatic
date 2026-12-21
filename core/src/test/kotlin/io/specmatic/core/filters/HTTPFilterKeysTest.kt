@@ -5,7 +5,7 @@ import io.specmatic.core.HttpRequestPattern
 import io.specmatic.core.HttpResponsePattern
 import io.specmatic.core.Scenario
 import io.specmatic.core.ScenarioInfo
-import io.specmatic.core.BadRequestOrDefault
+import io.specmatic.core.ResponseExpectations
 import io.specmatic.core.HttpHeadersPattern
 import io.specmatic.license.core.SpecmaticProtocol
 import io.specmatic.reporter.model.SpecType
@@ -331,7 +331,7 @@ class HTTPFilterKeysTest {
 
     @Test
     fun `STATUS includes should match negative scenario by synthetic status 400 not declared bad request codes`() {
-        val scenario = negativeScenarioWithBadRequestOrDefault(
+        val scenario = negativeScenarioWithResponseExpectations(
             scenarioStatus = 202,
             badRequestStatuses = mapOf(
                 400 to listOf(scenarioWithStatusAndResponseContentType(status = 400, responseContentType = "application/json")),
@@ -358,8 +358,18 @@ class HTTPFilterKeysTest {
     }
 
     @Test
+    fun `response content type filter uses the originating positive scenario`() {
+        val json = scenarioWithStatusAndResponseContentType(status = 200, responseContentType = "application/json")
+        val xml = scenarioWithStatusAndResponseContentType(status = 200, responseContentType = "application/xml")
+        val scenario = json.copy(responseExpectations = ResponseExpectations(responsesByStatus = mapOf(200 to listOf(json, xml))))
+
+        assertThat(HTTPFilterKeys.RESPONSE_CONTENT_TYPE.includes(scenario, "RESPONSE.CONTENT-TYPE", "application/json")).isTrue()
+        assertThat(HTTPFilterKeys.RESPONSE_CONTENT_TYPE.includes(scenario, "RESPONSE.CONTENT-TYPE", "application/xml")).isFalse()
+    }
+
+    @Test
     fun `RESPONSE_CONTENT_TYPE includes should match negative scenario using bad request fallback content type`() {
-        val scenario = negativeScenarioWithBadRequestOrDefault(
+        val scenario = negativeScenarioWithResponseExpectations(
             scenarioStatus = 202,
             badRequestStatuses = mapOf(400 to listOf(scenarioWithStatusAndResponseContentType(status = 400, responseContentType = "application/json")))
         )
@@ -446,10 +456,10 @@ class HTTPFilterKeysTest {
             )
         }
 
-        private fun negativeScenarioWithBadRequestOrDefault(scenarioStatus: Int, scenarioResponseContentType: String? = null, badRequestStatuses: Map<Int, List<Scenario>>): Scenario {
+        private fun negativeScenarioWithResponseExpectations(scenarioStatus: Int, scenarioResponseContentType: String? = null, badRequestStatuses: Map<Int, List<Scenario>>): Scenario {
             return scenarioWithStatusAndResponseContentType(status = scenarioStatus, responseContentType = scenarioResponseContentType).copy(
                 isNegative = true,
-                badRequestOrDefault = BadRequestOrDefault(badRequestResponses = badRequestStatuses)
+                responseExpectations = ResponseExpectations(responsesByStatus = badRequestStatuses)
             )
         }
     }

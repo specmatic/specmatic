@@ -450,6 +450,99 @@ class FeatureDecisionMatrixTest {
     }
 
     @Nested
+    inner class PositiveResponseExpectationTests {
+        private val json = Scenario(
+            name = "JSON",
+            specType = SpecType.OPENAPI,
+            protocol = SpecmaticProtocol.HTTP,
+            httpRequestPattern = HttpRequestPattern(
+                method = "GET",
+                httpPathPattern = buildHttpPathPattern("/products"),
+                headersPattern = HttpHeadersPattern(mapOf(ACCEPT to ExactValuePattern(StringValue("*/*")))),
+            ),
+            httpResponsePattern = HttpResponsePattern(
+                status = 200,
+                headersPattern = HttpHeadersPattern(contentType = "application/json"),
+            ),
+        )
+
+        private val xml = json.copy(
+            name = "XML",
+            httpResponsePattern = json.httpResponsePattern.copy(
+                headersPattern = HttpHeadersPattern(contentType = "application/xml"),
+            ),
+        )
+
+        private val feature = Feature(
+            name = "products",
+            scenarios = listOf(json, xml),
+            protocol = SpecmaticProtocol.HTTP,
+        )
+
+        @Test
+        fun `retains alternative responses when only the JSON test is selected`() {
+            val selectedFeature = feature.copy(scenarios = listOf(json))
+            val decisions = selectedFeature.generateContractTestsWithDecision(
+                originalScenarios = feature.scenarios,
+                scenarios = sequenceOf(Decision.execute(json)),
+            ).toList()
+
+            val test = (decisions.single() as Decision.Execute).value as ScenarioAsTest
+            assertThat(test.scenario.responseExpectations?.responsesByStatus?.get(200)?.map { it.responseContentType })
+                .containsExactly("application/json", "application/xml")
+        }
+
+        @Test
+        fun `uses shared Accept compatibility when associating responses`() {
+            val accept = "application/json;q=0, */*;q=1"
+            val request = json.httpRequestPattern.copy(headersPattern = HttpHeadersPattern(mapOf(ACCEPT to ExactValuePattern(StringValue(accept)))))
+            val jsonWithAccept = json.copy(httpRequestPattern = request)
+            val acceptedXml = xml.copy(httpRequestPattern = request)
+
+            val tests = feature.copy(scenarios = listOf(jsonWithAccept, acceptedXml)).generateContractTests().toList()
+            assertThat(tests.map { it.scenario.responseContentType }).containsExactly("application/json", "application/xml")
+            assertThat(tests).allSatisfy { test ->
+                assertThat(test.scenario.responseExpectations?.responsesByStatus?.get(200)?.map { it.responseContentType })
+                    .containsExactly("application/json", "application/xml")
+            }
+        }
+
+        @Test
+        fun `status-only non-2xx example retains its declared response representation`() {
+            val json500 = json.copy(
+                httpResponsePattern = json.httpResponsePattern.copy(status = 500),
+                examples = listOf(
+                    Examples(rows = listOf(Row(name = "status-only", responseExample = HttpResponse(status = 500, headers = emptyMap(), body = EmptyString))))
+                ),
+            )
+
+            val xml500 = xml.copy(httpResponsePattern = xml.httpResponsePattern.copy(status = 500))
+            val tests = Feature(name = "server errors", scenarios = listOf(json500, xml500), protocol = SpecmaticProtocol.HTTP)
+                .generateContractTests()
+                .toList()
+
+            assertThat(tests).hasSize(1)
+            assertThat(tests.single().scenario.status).isEqualTo(500)
+            assertThat(tests.single().scenario.exampleRow?.responseExample).isNotNull
+
+            val test = tests.single()
+            assertThat(test.scenario.responseExpectations).isNull()
+
+            val matchingResponse = test.runTest(object : TestExecutor {
+                override fun execute(request: HttpRequest): HttpResponse =
+                    HttpResponse(500, headers = mapOf(CONTENT_TYPE to "application/json"))
+            })
+            val otherRepresentation = test.runTest(object : TestExecutor {
+                override fun execute(request: HttpRequest): HttpResponse =
+                    HttpResponse(500, headers = mapOf(CONTENT_TYPE to "application/xml"))
+            })
+
+            assertThat(matchingResponse.result.isSuccess()).isTrue()
+            assertThat(otherRepresentation.result.isSuccess()).isFalse()
+        }
+    }
+
+    @Nested
     inner class AcceptCompatibilityTests {
         @Test
         fun `compatible accept should stay executable with original reasoning`() {

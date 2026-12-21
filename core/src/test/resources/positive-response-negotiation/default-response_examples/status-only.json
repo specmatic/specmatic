@@ -1,0 +1,6 @@
+{
+  "partial": {
+    "http-request": {"method": "GET", "path": "/default-response"},
+    "http-response": {"status": 400}
+  }
+}

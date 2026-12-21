@@ -92,8 +92,8 @@ enum class HTTPFilterKeys(val key: String, val isPrefix: Boolean) {
     RESPONSE_CONTENT_TYPE("RESPONSE.CONTENT-TYPE", false) {
         override fun includes(scenario: Scenario, key: String, value: String): Boolean {
             if (value.isBlank()) return false
-            if (scenario.isNegative && scenario.badRequestOrDefault != null) {
-                return scenario.badRequestOrDefault.supportsResponseContentType(value)
+            if (scenario.isNegative && scenario.responseExpectations != null) {
+                return scenario.responseExpectations.supportsResponseContentType(value)
             }
 
             val contentType = scenario.httpResponsePattern.headersPattern.contentType ?: return false

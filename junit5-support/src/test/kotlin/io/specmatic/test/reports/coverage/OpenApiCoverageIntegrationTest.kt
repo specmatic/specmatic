@@ -26,6 +26,58 @@ import java.io.File
 
 class OpenApiCoverageIntegrationTest {
     @Test
+    fun `filtered tests retain alternative responses and report the returned representation`(@TempDir tempDir: File) {
+        val spec = """
+        openapi: 3.0.3
+        info:
+          title: Products
+          version: 1.0.0
+        paths:
+          /products:
+            get:
+              parameters:
+                - name: Accept
+                  in: header
+                  required: true
+                  schema:
+                    type: string
+                    enum: ['*/*']
+              responses:
+                '200':
+                  description: Product
+                  content:
+                    application/json:
+                      schema:
+                        type: object
+                        required: [id]
+                        properties:
+                          id:
+                            type: integer
+                    text/plain:
+                      schema:
+                        type: string
+        """.trimIndent()
+
+        ContractTestScope.from(spec, tempDir)
+            .execute(v3Config(tempDir).withTestFilter("RESPONSE.CONTENT-TYPE = 'application/json'")) { server ->
+                server.on("/products", "GET") {
+                    header("Accept", "*/*")
+                    respond(HttpResponse(status = 200, headers = mapOf("Content-Type" to "text/plain"), body = StringValue("available")))
+                }
+            }.verifyOpenApiCoverage {
+                val json = single("GET", "/products", 200, responseType = "application/json")
+                val text = single("GET", "/products", 200, responseType = "text/plain")
+                assertThat(json.tests).isEmpty()
+                assertThat(text.tests).hasSize(1).allSatisfy { test ->
+                    assertThat(test.result).isEqualTo(TestResult.Success)
+                    assertThat(test.request?.getHeader("Accept")).isEqualTo("*/*")
+                    assertThat(test.actualResponseContentType).isEqualTo("text/plain")
+                    assertThat(test.responseContentType).isEqualTo("text/plain")
+                }
+            }
+    }
+
+    @Test
     fun `should report 405 external example test against original operation method`(@TempDir tempDir: File) {
         val specFile = tempDir.resolve("orders.yaml").apply {
             writeText(

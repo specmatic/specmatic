@@ -12,6 +12,7 @@ fun isAcceptHeaderCompatibleWithResponse(requestHeaders: Map<String, String>, re
     return runCatching { isResponseContentTypeAccepted(acceptHeader, responseType) }.getOrDefault(true)
 }
 
+// TODO: Respect media-range specificity when applying q=0 exclusions across Accept consumers.
 fun isResponseContentTypeAccepted(acceptHeader: String, responseContentType: String): Boolean {
     val parsedResponseType = parseMediaTypeToken(responseContentType.substringBefore(";")) ?: return true
 
@@ -63,6 +64,9 @@ private fun acceptTokensByPriority(acceptHeader: String): List<ParsedAcceptToken
 private fun parseAcceptToken(token: String): ParsedAcceptToken? {
     val parts = token.split(";").map { it.trim() }
     val mediaType = parseMediaTypeToken(parts.firstOrNull().orEmpty()) ?: return null
+
+    // TODO: Retain media type parameters so matching can distinguish values such as profile=v1 and profile=v2.
+    // TODO: Define how to handle invalid tokens and quality values, invalid q currently defaults to 1.
     val qValue = parts.drop(1)
         .firstOrNull { it.startsWith("q=", ignoreCase = true) }
         ?.substringAfter("=")

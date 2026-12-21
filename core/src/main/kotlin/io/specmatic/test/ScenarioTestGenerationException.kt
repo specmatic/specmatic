@@ -11,7 +11,7 @@ import io.specmatic.core.utilities.Reasoning
 import io.specmatic.core.utilities.exceptionCauseMessage
 import io.specmatic.license.core.SpecmaticProtocol
 import io.specmatic.reporter.model.SpecType
-import io.specmatic.test.ContractTest.Companion.updateBasedOnResponseIfNegativeGeneration
+import io.specmatic.test.ContractTest.Companion.updateBasedOnResponse
 
 class ScenarioTestGenerationException(
     override var scenario: Scenario,
@@ -36,7 +36,7 @@ class ScenarioTestGenerationException(
 
     override fun testResultRecord(executionResult: ContractTestExecutionResult): TestResultRecord {
         val (result, request, response) = executionResult
-        val scenario = result.scenario as? Scenario ?: updateBasedOnResponseIfNegativeGeneration(scenario, response)
+        val scenario = result.scenario as? Scenario ?: updateBasedOnResponse(scenario, response)
         val path = convertPathParameterStyle(scenario.path)
 
         return TestResultRecord(
@@ -89,7 +89,7 @@ class ScenarioTestGenerationException(
             else -> Result.Failure(errorMessage + " - " + exceptionCauseMessage(e), breadCrumb = breadCrumb ?: "")
         }
 
-        val updatedTestScenario = updateBasedOnResponseIfNegativeGeneration(scenario, null)
+        val updatedTestScenario = updateBasedOnResponse(scenario, null)
         return ContractTestExecutionResult(result = result.updateScenario(updatedTestScenario))
     }
 }

@@ -9,7 +9,7 @@ import io.specmatic.core.log.logger
 import io.specmatic.core.utilities.Reasoning
 import io.specmatic.license.core.SpecmaticProtocol
 import io.specmatic.reporter.model.SpecType
-import io.specmatic.test.ContractTest.Companion.updateBasedOnResponseIfNegativeGeneration
+import io.specmatic.test.ContractTest.Companion.updateBasedOnResponse
 
 class ScenarioTestGenerationFailure(
     override var scenario: Scenario,
@@ -33,7 +33,7 @@ class ScenarioTestGenerationFailure(
 
     override fun testResultRecord(executionResult: ContractTestExecutionResult): TestResultRecord {
         val (result, request, response) = executionResult
-        val scenario = result.scenario as? Scenario ?: updateBasedOnResponseIfNegativeGeneration(scenario, response)
+        val scenario = result.scenario as? Scenario ?: updateBasedOnResponse(scenario, response)
         val path = convertPathParameterStyle(scenario.path)
 
         return TestResultRecord(
@@ -73,7 +73,7 @@ class ScenarioTestGenerationFailure(
 
     override fun runTest(testExecutor: TestExecutor): ContractTestExecutionResult {
         testExecutor.preExecuteScenario(scenario, httpRequest)
-        val updatedTestScenario = updateBasedOnResponseIfNegativeGeneration(scenario, null)
+        val updatedTestScenario = updateBasedOnResponse(scenario, null)
         return ContractTestExecutionResult(result = failureCause.updateScenario(updatedTestScenario))
     }
 

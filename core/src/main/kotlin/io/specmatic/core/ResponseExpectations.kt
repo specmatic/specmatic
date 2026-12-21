@@ -1,6 +1,10 @@
 package io.specmatic.core
 
-class BadRequestOrDefault(val badRequestResponses: Map<Int, List<Scenario>> = emptyMap(), val defaultResponses: List<Scenario> = emptyList()) {
+class ResponseExpectations(
+    val responsesByStatus: Map<Int, List<Scenario>> = emptyMap(),
+    val defaultResponses: List<Scenario> = emptyList(),
+    private val fallbackScenario: Scenario? = null,
+) {
     fun matches(httpResponse: HttpResponse, resolver: Resolver): Result {
         val bestMatch = findBestMatchingScenario(httpResponse) ?: return Result.Failure("No matching or default response found for status ${httpResponse.status}.")
         val result = bestMatch.scenario.httpResponsePattern.matchesResponse(httpResponse, resolver)
@@ -18,19 +22,24 @@ class BadRequestOrDefault(val badRequestResponses: Map<Int, List<Scenario>> = em
 
     fun supportsStatus(status: String): Boolean {
         val statusInt = status.toIntOrNull() ?: return false
-        return badRequestResponses.containsKey(statusInt) || defaultResponses.any { it.httpResponsePattern.matchesStatus(statusInt) }
+        return responsesByStatus.containsKey(statusInt) || defaultResponses.any { it.httpResponsePattern.matchesStatus(statusInt) }
     }
 
     fun supportsResponseContentType(contentType: String): Boolean {
-        return badRequestResponses.values.asSequence().flatten().plus(defaultResponses).any { scenario ->
+        return responsesByStatus.values.asSequence().flatten().plus(defaultResponses).any { scenario ->
             val responseToMatch = HttpResponse(status = scenario.status, headers = mapOf(CONTENT_TYPE to contentType))
             scenario.matchesContentType(responseToMatch)
         }
     }
 
     private fun findBestMatchingScenario(httpResponse: HttpResponse): BestEffortMatch? {
-        val sameStatus = badRequestResponses[httpResponse.status].orEmpty()
-        val otherStatuses = badRequestResponses.filterKeys { it != httpResponse.status }.values.flatten()
+        // TODO: Content-Type can be absent and still pass header validation.
+        if (fallbackScenario != null && httpResponse.contentType().isNullOrBlank()) {
+            return BestEffortMatch(fallbackScenario)
+        }
+
+        val sameStatus = responsesByStatus[httpResponse.status].orEmpty()
+        val otherStatuses = responsesByStatus.filterKeys { it != httpResponse.status }.values.flatten()
         val matchingDefaultResponses = defaultResponses.filter { it.httpResponsePattern.matchesStatus(httpResponse.status) }
 
         val sameStatusAndContentType = matchByContentType(sameStatus, httpResponse)

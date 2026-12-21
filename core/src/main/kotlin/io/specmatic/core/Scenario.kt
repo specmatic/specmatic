@@ -51,7 +51,7 @@ data class Scenario(
     override val ignoreFailure: Boolean = false,
     val isGherkinScenario: Boolean = false,
     val isNegative: Boolean = false,
-    val badRequestOrDefault: BadRequestOrDefault? = null,
+    val responseExpectations: ResponseExpectations? = null,
     val exampleName: String? = null,
     val generatedFromExamples: Boolean = examples.isNotEmpty(),
     val sourceProvider:String? = null,
@@ -149,9 +149,8 @@ data class Scenario(
             return pattern.generate(resolver).toStringLiteral().removeSurrounding("\"").removePrefix("/")
         }
 
-    fun updateBasedOnResponseIfNegativeGeneration(httpResponse: HttpResponse): Scenario {
-        if (!this.isNegative || badRequestOrDefault == null) return this
-        return badRequestOrDefault.updateScenarioWithResponse(httpResponse, this)
+    fun updateBasedOnResponse(httpResponse: HttpResponse): Scenario {
+        return responseExpectations?.updateScenarioWithResponse(httpResponse, this) ?: this
     }
 
     fun withDetailsFrom(scenario: Scenario): Scenario {
@@ -399,13 +398,17 @@ data class Scenario(
     }
 
     fun matches(httpResponse: HttpResponse, resolver: Resolver): Result {
-        if (this.isNegative) {
-            return if (is4xxResponse(httpResponse)) {
-                badRequestOrDefault?.matches(httpResponse, resolver)?.updateScenario(this)
-                    ?: Result.Failure("Received ${httpResponse.status}, but the specification does not contain a 4xx or default response, hence unable to verify this response", breadCrumb = "RESPONSE.STATUS").updateScenario(this)
-            } else {
-                Result.Failure("Expected 4xx status, but received ${httpResponse.status}", breadCrumb = "RESPONSE.STATUS").updateScenario(this)
-            }
+        val isUnexpectedNegativeResponse = isNegative && !is4xxResponse(httpResponse)
+        if (isUnexpectedNegativeResponse) {
+            return Result.Failure("Expected 4xx status, but received ${httpResponse.status}", breadCrumb = "RESPONSE.STATUS").updateScenario(this)
+        }
+
+        if (responseExpectations != null) {
+            return responseExpectations.matches(httpResponse, resolver).updateScenario(this)
+        }
+
+        if (isNegative) {
+            return Result.Failure("Received ${httpResponse.status}, but the specification does not contain a 4xx or default response, hence unable to verify this response", breadCrumb = "RESPONSE.STATUS").updateScenario(this)
         }
 
         return try {
@@ -861,11 +864,11 @@ data class Scenario(
         return Decision.Execute(value = this, context = this, reasoning = reason)
     }
 
-    fun negativeBasedOnWithDecision(badRequestOrDefault: BadRequestOrDefault?, strictMode: Boolean): Decision<Scenario, Scenario>? {
+    fun negativeBasedOnWithDecision(responseExpectations: ResponseExpectations?, strictMode: Boolean): Decision<Scenario, Scenario>? {
         if (!this.isA2xxScenario()) return null
         if (strictMode && !hasExamples()) return null
         val reason = Reasoning(TestExecutionReason.executedNegativeGen())
-        return Decision.Execute(value = negativeBasedOn(badRequestOrDefault), context = this, reasoning = reason)
+        return Decision.Execute(value = negativeBasedOn(responseExpectations), context = this, reasoning = reason)
     }
 
     /**
@@ -926,10 +929,10 @@ data class Scenario(
         }
     }
 
-    fun negativeBasedOn(badRequestOrDefault: BadRequestOrDefault?): Scenario {
+    fun negativeBasedOn(responseExpectations: ResponseExpectations?): Scenario {
         return this.copy(
             isNegative = true,
-            badRequestOrDefault = badRequestOrDefault,
+            responseExpectations = responseExpectations,
             statusInDescription = "4xx",
             generativePrefix = "-ve",
         )

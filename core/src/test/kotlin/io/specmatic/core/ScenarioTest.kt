@@ -40,6 +40,73 @@ import org.assertj.core.api.Assertions.assertThat
 class ScenarioTest {
 
     @Nested
+    inner class ResponseExpectationsTests {
+        private val json = Scenario(
+            name = "JSON",
+            specType = SpecType.OPENAPI,
+            protocol = SpecmaticProtocol.HTTP,
+            httpRequestPattern = HttpRequestPattern(method = "GET", httpPathPattern = buildHttpPathPattern("/products")),
+            httpResponsePattern = HttpResponsePattern(status = 200, headersPattern = HttpHeadersPattern(contentType = "application/json")),
+        )
+
+        private val xml = json.copy(
+            name = "XML",
+            httpResponsePattern = HttpResponsePattern(status = 200, headersPattern = HttpHeadersPattern(contentType = "application/xml")),
+        )
+
+        private val scenario = json.copy(responseExpectations = ResponseExpectations(responsesByStatus = mapOf(200 to listOf(json, xml)), fallbackScenario = json))
+
+        @Test
+        fun `delegates positive matching to the response expectations`() {
+            val response = HttpResponse(status = 200, headers = mapOf(CONTENT_TYPE to "application/xml"))
+
+            assertThat(scenario.matches(response, Resolver()).isSuccess()).isTrue()
+            assertThat(scenario.updateBasedOnResponse(response).name).isEqualTo("XML")
+        }
+
+        @Test
+        fun `validates the originating response when no content type identifies an alternative`() {
+            val response = HttpResponse(status = 200)
+
+            assertThat(scenario.matches(response, Resolver()).isSuccess()).isEqualTo(json.matches(response, Resolver()).isSuccess())
+            assertThat(scenario.updateBasedOnResponse(response).name).isEqualTo("JSON")
+        }
+
+        @Test
+        fun `does not validate an unidentified response against an alternative body`() {
+            val originating = json.copy(httpResponsePattern = json.httpResponsePattern.copy(body = NumberPattern()))
+            val alternative = xml.copy(httpResponsePattern = xml.httpResponsePattern.copy(body = StringPattern()))
+            val withExpectations = originating.copy(
+                responseExpectations = ResponseExpectations(
+                    fallbackScenario = originating,
+                    responsesByStatus = mapOf(200 to listOf(originating, alternative)),
+                )
+            )
+
+            val response = HttpResponse(status = 200, headers = emptyMap(), body = StringValue("text"))
+            assertThat(withExpectations.matches(response, Resolver()).isSuccess()).isFalse()
+            assertThat(withExpectations.updateBasedOnResponse(response).name).isEqualTo("JSON")
+        }
+
+        @Test
+        fun `requires a 4xx response for negative scenarios even when expectations exist`() {
+            val negative = scenario.copy(isNegative = true)
+            val result = negative.matches(HttpResponse(status = 200, headers = mapOf(CONTENT_TYPE to "application/xml")), Resolver())
+
+            assertThat(result.isSuccess()).isFalse()
+            assertThat(result.reportString()).contains("Expected 4xx status")
+        }
+
+        @Test
+        fun `reports missing negative expectations`() {
+            val result = json.copy(isNegative = true).matches(HttpResponse(status = 400), Resolver())
+
+            assertThat(result.isSuccess()).isFalse()
+            assertThat(result.reportString()).contains("does not contain a 4xx or default response")
+        }
+    }
+
+    @Nested
     inner class ResponseStatusMatching {
         @ParameterizedTest
         @CsvSource("400, true", "401, false")
@@ -1425,21 +1492,21 @@ class ScenarioTest {
         @Test
         fun `negativeBasedOnWithDecision should return null for non 2xx scenarios`() {
             val original = scenarioForNegativeBasedOnWithDecision(status = 400)
-            val decision = original.negativeBasedOnWithDecision(badRequestOrDefault = null, strictMode = false)
+            val decision = original.negativeBasedOnWithDecision(responseExpectations = null, strictMode = false)
             assertThat(decision).isNull()
         }
 
         @Test
         fun `negativeBasedOnWithDecision should return null for 2xx scenarios without examples in strict mode`() {
             val original = scenarioForNegativeBasedOnWithDecision(status = 200)
-            val decision = original.negativeBasedOnWithDecision(badRequestOrDefault = null, strictMode = true)
+            val decision = original.negativeBasedOnWithDecision(responseExpectations = null, strictMode = true)
             assertThat(decision).isNull()
         }
 
         @Test
         fun `negativeBasedOnWithDecision should execute negative generation for 2xx scenarios`() {
             val original = scenarioForNegativeBasedOnWithDecision(status = 200, examples = listOf(Examples(listOf("id"), listOf(Row(mapOf("id" to "123"))))))
-            val decision = original.negativeBasedOnWithDecision(badRequestOrDefault = null, strictMode = false)
+            val decision = original.negativeBasedOnWithDecision(responseExpectations = null, strictMode = false)
             assertThat(decision).isEqualTo(
                 Decision.Execute(
                     value = original.negativeBasedOn(null),
@@ -1452,7 +1519,7 @@ class ScenarioTest {
         @Test
         fun `negativeBasedOnWithDecision should execute negative generation even without examples when strict mode is false`() {
             val original = scenarioForNegativeBasedOnWithDecision(status = 200)
-            val decision = original.negativeBasedOnWithDecision(badRequestOrDefault = null, strictMode = false)
+            val decision = original.negativeBasedOnWithDecision(responseExpectations = null, strictMode = false)
             assertThat(decision).isEqualTo(
                 Decision.Execute(
                     value = original.negativeBasedOn(null),

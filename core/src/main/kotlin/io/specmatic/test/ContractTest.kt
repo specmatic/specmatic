@@ -33,8 +33,8 @@ interface ContractTest : HasScenarioMetadata {
     fun withRequestValidator(validator: RequestValidator): ContractTest = this
 
     companion object {
-        internal fun updateBasedOnResponseIfNegativeGeneration(scenario: Scenario, httpResponse: HttpResponse?): Scenario {
-            return scenario.updateBasedOnResponseIfNegativeGeneration(httpResponse ?: HttpResponse())
+        internal fun updateBasedOnResponse(scenario: Scenario, httpResponse: HttpResponse?): Scenario {
+            return scenario.updateBasedOnResponse(httpResponse ?: HttpResponse())
         }
     }
 }

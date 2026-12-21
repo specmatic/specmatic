@@ -1,0 +1,64 @@
+openapi: 3.0.3
+info:
+  title: Example products
+  version: 1.0.0
+paths:
+  /examples/{id}:
+    get:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          examples:
+            INLINE:
+              value: inline
+      responses:
+        '200':
+          description: Product in either representation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+              examples:
+                INLINE:
+                  value:
+                    id: 7
+            text/plain:
+              schema:
+                type: string
+  /examples/status-only:
+    get:
+      responses:
+        '200':
+          description: Status-only partial example may negotiate either representation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+            text/plain:
+              schema:
+                type: string
+  /requests/{id}:
+    get:
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          examples:
+            REQUEST_ONLY:
+              value: request-only
+      responses:
+        '204':
+          description: No content
