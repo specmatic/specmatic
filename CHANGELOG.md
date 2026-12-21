@@ -32,6 +32,11 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+### Added
+
+- V3 configuration supports HTTP fixture client certificates under protocol-specific test and mock run options. Certificates can be configured inline or referenced from `components.certificates`, with exact host/port matching, a `*` fallback, and config-relative keystore paths. Test and mock certificate settings remain separate.
+
+
 ## 2.58.2 (2026-12-19)
 
 ### Added
