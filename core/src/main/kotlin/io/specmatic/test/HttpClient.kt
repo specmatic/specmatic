@@ -118,7 +118,7 @@ internal fun targetServer(baseURL: String, mtlsNegotiated: Boolean): String {
     return if (mtlsInvolved) "$baseURL (mTLS)" else baseURL
 }
 
-
+// TODO: replace all usage of LegacyHttpClient with HttpClient
 @Deprecated("Use GoodHttpClient instead")
 data class LegacyHttpClient(
     val baseURL: String,

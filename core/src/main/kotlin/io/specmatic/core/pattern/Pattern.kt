@@ -22,6 +22,7 @@ interface Pattern {
         return visitor.opaque(OpaquePatternCase(pattern = this, context = context))
     }
 
+    // TODO: sampleData can never be nullable now, we should be able to drop the nullability
     fun matches(sampleData: Value?, resolver: Resolver): Result
     fun matches(sampleData: List<Value>, resolver: Resolver): ConsumeResult<Value, Value> {
         val sample = sampleData.firstOrNull() ?: return ConsumeResult(Result.Failure("No data found. There should have been at least one."), emptyList())
@@ -39,6 +40,8 @@ interface Pattern {
         resolver: Resolver,
         config: NegativePatternConfiguration = NegativePatternConfiguration()
     ): Sequence<ReturnValue<Pattern>>
+
+    // TODO: this branch of functionality is not implemented as comprehensively as newBasedOn and should be removed
     fun newBasedOn(resolver: Resolver): Sequence<Pattern>
     fun parse(value: String, resolver: Resolver): Value
 
@@ -48,6 +51,8 @@ interface Pattern {
         return parse(valueString, resolver).exactMatchElseType()
     }
 
+    // TODO: need to revisit this approach as it is an optimization of work already done by newBasedOn but maybe with
+    //  gaps, e.g. {a?, b?} {c?, d?} restructured as {a?, b?, c?, d?} may not pass the check
     fun encompasses(otherPattern: Pattern, thisResolver: Resolver, otherResolver: Resolver, typeStack: TypeStack = emptySet()): Result
     fun encompasses(others: List<Pattern>, thisResolver: Resolver, otherResolver: Resolver, lengthError: String, typeStack: TypeStack = emptySet()): ConsumeResult<Pattern, Pattern> {
         val otherOne = others.firstOrNull()
@@ -105,6 +110,7 @@ interface Pattern {
         return value
     }
 
+    // TODO: fix is an enterprise feature and should onlly be there
     fun fixValue(value: Value, resolver: Resolver): Value {
         return fixValue(value, this, resolver)
     }

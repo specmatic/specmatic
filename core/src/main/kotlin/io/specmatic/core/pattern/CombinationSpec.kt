@@ -36,6 +36,8 @@ class CombinationSpec<ValueType>(
 
     val selectedCombinations: Sequence<ReturnValue<Map<String, ValueType>>> = toSelectedCombinations(keyToCandidates, maxCombinations)
 
+    // TODO: This requires some state to be cache, and can resulted in OOM for complex and deep schemas. This prevents
+    //  us today from replacing newBasedOn(row) with this newBasedOn(row, resolver)
     fun <ValueType> toSelectedCombinations(rawPatternCollection: Map<String, Sequence<ReturnValue<ValueType>>>, maxCombinations: Int): Sequence<ReturnValue<Map<String, ValueType>>> {
         val iterators = rawPatternCollection.mapValues { it.value.iterator() }.filterValues { it.hasNext() }
         if (iterators.isEmpty()) return emptySequence()

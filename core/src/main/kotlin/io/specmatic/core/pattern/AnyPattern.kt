@@ -27,6 +27,8 @@ data class AnyPattern(
     val key: String? = null,
     override val typeAlias: String? = null,
     override val example: String? = null,
+    // TODO: The handling of discriminator in many places seems like a "if discriminator present X else Y" split and
+    //  should be revisited
     override val discriminator: Discriminator? = null,
     override val extensions: Map<String, Any> = pattern.extractCombinedExtensions()
 ) : Pattern,

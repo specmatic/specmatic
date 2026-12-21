@@ -1,5 +1,6 @@
 @file:Suppress("UNCHECKED_CAST", "UNUSED_EXPRESSION")
 
+// TODO: this package should be renamed to "parser"
 package io.specmatic.conversions
 
 import com.fasterxml.jackson.core.JsonGenerator
@@ -672,6 +673,7 @@ class OpenApiSpecification(
         val updatedScenarios = scenarioInfos.map {
             Scenario(it).copy(
                 dictionary = dictionary.plus(specmaticConfig.parsedDefaultPatternValues()),
+                // TODO: need to remove this
                 attributeSelectionPattern = specmaticConfig.getAttributeSelectionPattern(),
                 patterns = it.patterns + unreferencedSchemaPatterns
             )
@@ -1008,6 +1010,9 @@ class OpenApiSpecification(
                         val (httpRequestPattern, requestExamples: Map<String, List<HttpRequest>>, openApiRequest) = requestPatternData
                         val (response, _: MediaType, httpResponsePattern, responseExamples: Map<String, HttpResponse>) = responsePatternData
 
+                        // TODO: there are two ways to parse examples one here and collateExamplesForExpectations
+                        //  further below. The resulting examples are also slightly different in edge cases. There
+                        //  should only be one and the edge cases should be resolved.
                         val specmaticExampleRows: List<Row> =
                             testRowsFromExamples(
                                 responseExamples,
@@ -3156,6 +3161,7 @@ class OpenApiSpecification(
         }
     }
 
+    // TODO: Ideally, we should express this as AllOfPattern. It would make discriminator code easier to comprehend
     private fun handleAllOf(schema: Schema<*>, typeStack: List<String>, patternName: String, collectorContext: CollectorContext): Pattern {
         if (schema.isPureSingleSchemaAllOf()) {
             val schemaContext = collectorContext.at("allOf").at(0)
@@ -3163,6 +3169,7 @@ class OpenApiSpecification(
             return cacheComponentPattern(patternName, annotateAllOfPattern(pattern, schema, patternName))
         }
 
+        // TODO: discriminator-related code is hard to understand now and needs cleanup before changing it further
         val discriminatorDeclarations = collectDiscriminatorDeclarationsFromSchemaAndAllOfs(schema, collectorContext)
         val selectedDiscriminatorDeclaration = selectDiscriminatorFrom(discriminatorDeclarations)
         val selectedDiscriminator = selectedDiscriminatorDeclaration?.discriminator
@@ -4273,6 +4280,8 @@ class OpenApiSpecification(
         }
     }
 
+    // TODO: Form-exploded parameter serialization support can be simplified quite a bit, to reduce code and make it
+    //  more comprehensible
     private fun toFormExplodedObjectQueryParameterParseResult(
         parameter: QueryParameter,
         resolvedSchema: Schema<*>,

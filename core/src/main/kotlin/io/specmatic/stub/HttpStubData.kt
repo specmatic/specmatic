@@ -76,6 +76,8 @@ data class HttpStubData(
     val matchFailure: Boolean
         get() = response.headers[SPECMATIC_RESULT_HEADER] == "failure"
 
+    // TODO: this method invokes an external command or re-parses a payload per content-type, neither of which is in
+    //  the name. This needs to be renamed / broken up / inlined
     fun softCastResponseToXML(httpRequest: HttpRequest): HttpStubData = when {
         response.externalisedResponseCommand.isNotEmpty() -> invokeExternalCommand(httpRequest).copy(contractPath = contractPath)
         else -> this.copy(response = response.adjustPayloadForContentType())

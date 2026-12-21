@@ -180,6 +180,7 @@ data class Feature(
     val specmaticConfig: SpecmaticConfig = SpecmaticConfig(),
     val flagsBased: FlagsBased = strategiesFromFlags(specmaticConfig),
     val strictMode: Boolean = false,
+    //TODO: Examples are stored here (for mock) as well as in Scenarios (for test). We should store them in a single place.
     val exampleStore: ExampleStore = ExampleStore.empty(),
     val protocol: SpecmaticProtocol,
     val exampleDirPaths: List<String> = emptyList(),
@@ -1085,6 +1086,8 @@ data class Feature(
         }
     }
 
+    // TODO: Unused method. Might be completely unused. There are other unused methods used only in Enterprise. Need
+    //  to find a way to move them into Enterprise.
     private fun hasOnlyUndeclaredRequestVariant4xxResponses(scenario: Scenario): Boolean {
         val badRequestResponses = scenariosMatchingPathAndMethod(scenario).filter {
             it.httpResponsePattern.status in 400..499
@@ -2449,6 +2452,7 @@ data class Feature(
         return DirectoryExampleSource(testExampleDirectories, strictMode, specmaticConfig)
     }
 
+    // TODO: this loads external examples for test, mock loads external examples another way
     fun loadExternalisedExamplesAndListUnloadableExamples(exampleSource: ExampleSource): Pair<Feature, Set<String>> {
         val allExternalisedJSONExamples = exampleSource.examples
 
@@ -2531,6 +2535,7 @@ data class Feature(
         return validatedScenarioDecisions to validationResult
     }
 
+    // TODO: Validates rows for test. Mock examples are validated directly using the matches methods.
     fun validateExamplesOrException(disallowExtraHeaders: Boolean = true) {
         val errors = scenarios.mapNotNull { scenario ->
             try {

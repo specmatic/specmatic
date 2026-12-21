@@ -1,4 +1,5 @@
 package io.specmatic.stub
+// TODO: this package should be renamed to "mock", along with related classes and methods
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -352,6 +353,7 @@ class HttpStub(
             }
             configure(CORS)
 
+            // TODO: Convert this code to routes
             intercept(ApplicationCallPipeline.Call) {
                 val httpLogMessage = HttpLogMessage(
                     targetServer = targetServerForPort(call.request.local.localPort),

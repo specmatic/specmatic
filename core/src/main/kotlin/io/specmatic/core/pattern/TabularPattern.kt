@@ -33,6 +33,7 @@ fun toTabularPattern(map: Map<String, Pattern>, typeAlias: String? = null): Tabu
     return TabularPattern(map.minus("..."), missingKeyStrategy, typeAlias)
 }
 
+// TODO: This data-type is legacy and should be removed
 data class TabularPattern(
     override val pattern: Map<String, Pattern>,
     private val unexpectedKeyCheck: UnexpectedKeyCheck = ValidateUnexpectedKeys,
