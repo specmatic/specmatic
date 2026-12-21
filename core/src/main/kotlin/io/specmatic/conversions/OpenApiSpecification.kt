@@ -4281,7 +4281,7 @@ class OpenApiSpecification(
     }
 
     // TODO: Form-exploded parameter serialization support can be simplified quite a bit, to reduce code and make it
-    //  more comprehensible
+    //  more comprehensible. Ideally, leverage JSONObjectPattern for object behaviour.
     private fun toFormExplodedObjectQueryParameterParseResult(
         parameter: QueryParameter,
         resolvedSchema: Schema<*>,
