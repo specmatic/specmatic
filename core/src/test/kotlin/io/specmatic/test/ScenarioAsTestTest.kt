@@ -133,8 +133,8 @@ class ScenarioAsTestTest {
             assertThat(result).isInstanceOf(Result.Success::class.java)
             assertThat(ServiceLoaderTestFixtureExecutor.calls).containsExactly("before", "after")
             assertThat(ServiceLoaderTestFixtureExecutor.receivedContexts).containsExactly(
-                FixtureExecutionMetadata(FixtureScenarioType.POSITIVE, config),
-                FixtureExecutionMetadata(FixtureScenarioType.POSITIVE, config)
+                FixtureExecutionMetadata(FixtureScenarioType.POSITIVE, config, specType = SpecType.OPENAPI),
+                FixtureExecutionMetadata(FixtureScenarioType.POSITIVE, config, specType = SpecType.OPENAPI)
             )
         }
 
@@ -298,7 +298,7 @@ class ScenarioAsTestTest {
 
             assertThat(ServiceLoaderTestFixtureExecutor.calls).containsExactly("before")
             assertThat(ServiceLoaderTestFixtureExecutor.receivedContexts)
-                .containsExactly(FixtureExecutionMetadata(FixtureScenarioType.NEGATIVE))
+                .containsExactly(FixtureExecutionMetadata(FixtureScenarioType.NEGATIVE, specType = SpecType.OPENAPI))
         }
 
         @Test

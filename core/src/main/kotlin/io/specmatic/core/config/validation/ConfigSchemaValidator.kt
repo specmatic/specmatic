@@ -70,6 +70,8 @@ class ConfigSchemaValidator {
     private fun loadSchema(version: SpecmaticConfigVersion): Schema {
         val resource = when (version) {
             SpecmaticConfigVersion.VERSION_2 -> "/config-validation/config-v2-resolved.schema.json"
+
+            // TODO - Once the enterprise specific config DTOs are moved out to enterprise, the schema should also not include those in it.
             SpecmaticConfigVersion.VERSION_3 -> "/config-validation/config-v3-resolved.schema.json"
             SpecmaticConfigVersion.VERSION_1 -> error("V1 schema is intentionally out of scope")
         }

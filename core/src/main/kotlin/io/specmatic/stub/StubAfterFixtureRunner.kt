@@ -10,6 +10,8 @@ import io.specmatic.core.utilities.exceptionCauseMessage
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.mock.AFTER_FIXTURES
 import io.specmatic.mock.ScenarioStub
+import io.specmatic.core.config.v3.components.runOptions.RunOptionType
+import io.specmatic.reporter.model.SpecType
 import io.specmatic.reporter.ctrf.model.FixtureExecutionResult
 import io.specmatic.test.fixtures.FixtureExecutionMetadata
 import io.specmatic.test.fixtures.FixtureScenarioType
@@ -58,6 +60,8 @@ internal class StubAfterFixtureRunner(private val config: SpecmaticConfig, priva
             executionMetadata = FixtureExecutionMetadata(
                 scenarioType = stub.scenario?.let(FixtureScenarioType::from) ?: FixtureScenarioType.POSITIVE,
                 specmaticConfig = stub.feature?.specmaticConfig ?: config,
+                specType = SpecType.OPENAPI,
+                runOptionType = RunOptionType.MOCK,
             ),
         )
 

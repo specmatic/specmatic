@@ -52,7 +52,6 @@ import io.specmatic.core.WorkflowDetails
 import io.specmatic.core.azure.AzureAPI
 import io.specmatic.core.config.BackwardCompatibilityConfig
 import io.specmatic.core.config.HttpsConfiguration
-import io.specmatic.core.config.KeyStoreConfiguration
 import io.specmatic.core.config.LoggingConfiguration
 import io.specmatic.core.config.McpConfiguration
 import io.specmatic.core.config.MockMode
@@ -119,6 +118,7 @@ import java.nio.file.Path
 import kotlin.collections.mapNotNull
 import kotlin.collections.orEmpty
 
+// TODO - enterprise specific configuration should ideally not be mentioned here in core e.g. fixtures, asyncapirunoptions, etc.
 data class SpecmaticConfigV3Impl(val file: File? = null, val specmaticConfig: SpecmaticConfigV3) : SpecmaticConfig {
     private val effectiveWorkingFile: File = file?.canonicalFile ?: File(".").canonicalFile
     private val resolver = SpecmaticConfigV3Resolver(specmaticConfig.components ?: Components(), effectiveWorkingFile.toPath())
@@ -568,6 +568,16 @@ data class SpecmaticConfigV3Impl(val file: File? = null, val specmaticConfig: Sp
         return certificates.fold(registry) { acc, (baseUrl, cert) -> acc.plus(baseUrl, cert) }
     }
 
+    override fun getTestFixturesHttpsConfiguration(specType: SpecType): CertRegistry {
+        return specmaticConfig.systemUnderTest?.getFixturesCerts(resolver, specType, configDirectory())
+            ?: CertRegistry.empty()
+    }
+
+    override fun getMockFixturesHttpsConfiguration(specType: SpecType): CertRegistry {
+        return specmaticConfig.dependencies?.getFixturesCerts(resolver, specType, configDirectory())
+            ?: CertRegistry.empty()
+    }
+
     override fun getStubGracefulRestartTimeoutInMilliseconds(): Long? {
         val mockSettings = getMockSettings()
         return mockSettings.gracefulRestartTimeoutInMilliseconds
@@ -637,19 +647,14 @@ data class SpecmaticConfigV3Impl(val file: File? = null, val specmaticConfig: Sp
             throw ContractException("Multiple proxy entries match the effective target origin ${origin.scheme}://${origin.host}:${origin.port}")
         }
         val proxy = matches.singleOrNull()?.proxy
-        val configDirectory = if (file == null) effectiveWorkingFile else effectiveWorkingFile.parentFile
+        val configDirectory = configDirectory()
         return ProxyTlsConfig(
             cert = proxy?.cert?.resolveElseThrow(resolver)?.resolveKeyStorePath(configDirectory),
             clientCert = proxy?.clientCert?.resolveFile(configDirectory),
         )
     }
 
-    private fun HttpsConfiguration.resolveKeyStorePath(configDirectory: File): HttpsConfiguration =
-        copy(keyStore = when (val store = keyStore) {
-            is KeyStoreConfiguration.FileBasedConfig -> store.copy(file = configDirectory.resolve(store.file).path)
-            is KeyStoreConfiguration.DirectoryBasedConfig -> store.copy(directory = configDirectory.resolve(store.directory).path)
-            else -> store
-        })
+    private fun configDirectory(): File = if (file == null) effectiveWorkingFile else effectiveWorkingFile.parentFile
 
     override fun getDefaultPatternValues(): Map<String, Any> {
         return emptyMap()

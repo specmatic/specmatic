@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes
 import com.fasterxml.jackson.annotation.JsonTypeInfo
 import io.specmatic.core.WorkflowConfiguration
 import io.specmatic.core.config.HttpsConfiguration
+import io.specmatic.core.config.v3.FixturesConfig
 import io.specmatic.core.config.v3.RefOrValue
 import io.specmatic.core.config.v3.ServerOrigin
 import io.specmatic.core.config.v3.ValidationContext
@@ -15,6 +16,7 @@ import io.specmatic.core.config.validation.ConfigValidationOutput
 import java.io.File
 
 interface ConfigWithCert { val cert: RefOrValue<HttpsConfiguration>? }
+interface ConfigWithFixtures { val fixtures: FixturesConfig? }
 
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.EXISTING_PROPERTY, property = "type", visible = true)
 @JsonSubTypes(JsonSubTypes.Type(OpenApiTestConfig::class, name = "test"), JsonSubTypes.Type(OpenApiMockConfig::class, name = "mock"), JsonSubTypes.Type(OpenApiMockConfig::class, name = "stateful-mock"))
@@ -45,12 +47,14 @@ data class OpenApiTestConfig(
     val swaggerUrl: String? = null,
     val actuatorUrl: String? = null,
     override val cert: RefOrValue<HttpsConfiguration>? = null,
+    override val fixtures: FixturesConfig? = null,
     override val specs: List<OpenApiRunOptionsSpecifications>? = null
-) : OpenApiRunOptions, ConfigWithCert {
+) : OpenApiRunOptions, ConfigWithCert, ConfigWithFixtures {
     override val config: Map<String, Any> = emptyMap()
 
     override fun mapPaths(mapper: ConfigPathMapper, configDirectory: File): OpenApiTestConfig = copy(
         cert = cert?.mapValue { it.mapPaths(mapper.child("cert"), configDirectory) },
+        fixtures = fixtures?.mapPaths(mapper.child("fixtures"), configDirectory),
         specs = specs?.mapIndexed { index, spec ->
             spec.mapPaths(mapper = mapper.child("specs").child(index), baseDirectory = configDirectory)
         }
@@ -80,8 +84,9 @@ data class OpenApiMockConfig(
     val logMode: String? = null,
     val logsDirPath: String? = null,
     override val cert: RefOrValue<HttpsConfiguration>? = null,
+    override val fixtures: FixturesConfig? = null,
     override val specs: List<OpenApiRunOptionsSpecifications>? = null
-) : OpenApiRunOptions, ConfigWithCert {
+) : OpenApiRunOptions, ConfigWithCert, ConfigWithFixtures {
     override val config: Map<String, Any> = emptyMap()
 
     override fun validateForSpecFile(specFile: File, definition: SpecificationDefinition, validationContext: ValidationContext): List<ConfigValidationOutput> {
@@ -95,6 +100,7 @@ data class OpenApiMockConfig(
 
     override fun mapPaths(mapper: ConfigPathMapper, configDirectory: File): OpenApiMockConfig = copy(
         cert = cert?.mapValue { it.mapPaths(mapper.child("cert"), configDirectory) },
+        fixtures = fixtures?.mapPaths(mapper.child("fixtures"), configDirectory),
         logsDirPath = logsDirPath?.let { mapper.child("logsDirPath").map(it, configDirectory) },
         specs = specs?.mapIndexed { index, spec ->
             spec.mapPaths(mapper = mapper.child("specs").child(index), baseDirectory = configDirectory)

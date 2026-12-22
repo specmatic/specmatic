@@ -2,6 +2,7 @@ package io.specmatic.core.config.v3.components.runOptions
 
 import com.fasterxml.jackson.annotation.*
 import io.specmatic.core.config.ConfigPathMapper
+import io.specmatic.core.config.v3.FixturesConfig
 import io.specmatic.core.config.v3.ServerOrigin
 import io.specmatic.core.config.v3.ValidationContext
 import io.specmatic.core.config.v3.components.services.SpecificationDefinition
@@ -40,9 +41,10 @@ sealed interface AsyncApiRunOptions : IRunOptions {
 @JsonTypeInfo(use = JsonTypeInfo.Id.NONE)
 data class AsyncApiTestConfig(
     override val type: RunOptionType? = null,
+    override val fixtures: FixturesConfig? = null,
     override val specs: List<RunOptionsSpecifications>? = null,
     @JsonIgnore private val _config: MutableMap<String, Any> = linkedMapOf()
-) : AsyncApiRunOptions {
+) : AsyncApiRunOptions, ConfigWithFixtures {
     fun withConfig(newConfig: Map<String, Any>): AsyncApiTestConfig = copy(_config = LinkedHashMap(newConfig))
 
     override fun validateForSpecFile(specFile: File, definition: SpecificationDefinition, validationContext: ValidationContext): List<ConfigValidationOutput> {
@@ -55,6 +57,7 @@ data class AsyncApiTestConfig(
     }
 
     override fun mapPaths(mapper: ConfigPathMapper, configDirectory: File): AsyncApiTestConfig = copy(
+        fixtures = fixtures?.mapPaths(mapper.child("fixtures"), configDirectory),
         specs = specs?.mapIndexed { index, spec ->
             spec.mapPaths(mapper.child("specs").child(index), configDirectory)
         }
@@ -78,9 +81,10 @@ data class AsyncApiTestConfig(
 @JsonTypeInfo(use = JsonTypeInfo.Id.NONE)
 data class AsyncApiMockConfig(
     override val type: RunOptionType? = null,
+    override val fixtures: FixturesConfig? = null,
     override val specs: List<RunOptionsSpecifications>? = null,
     @JsonIgnore private val _config: MutableMap<String, Any> = linkedMapOf()
-) : AsyncApiRunOptions {
+) : AsyncApiRunOptions, ConfigWithFixtures {
     fun withConfig(newConfig: Map<String, Any>): AsyncApiMockConfig = copy(_config = LinkedHashMap(newConfig))
 
     override fun validateForSpecFile(specFile: File, definition: SpecificationDefinition, validationContext: ValidationContext): List<ConfigValidationOutput> {
@@ -93,6 +97,7 @@ data class AsyncApiMockConfig(
     }
 
     override fun mapPaths(mapper: ConfigPathMapper, configDirectory: File): AsyncApiMockConfig = copy(
+        fixtures = fixtures?.mapPaths(mapper.child("fixtures"), configDirectory),
         specs = specs?.mapIndexed { index, spec ->
             spec.mapPaths(mapper.child("specs").child(index), configDirectory)
         }

@@ -106,6 +106,15 @@ data class HttpsConfiguration(
         return copy(keyStore = keyStore?.mapPaths(location.child("keyStore"), configDirectory))
     }
 
+    internal fun resolveKeyStorePath(configDirectory: File): HttpsConfiguration =
+        copy(
+            keyStore = when (val store = keyStore) {
+                is KeyStoreConfiguration.FileBasedConfig -> store.copy(file = configDirectory.resolve(store.file).path)
+                is KeyStoreConfiguration.DirectoryBasedConfig -> store.copy(directory = configDirectory.resolve(store.directory).path)
+                else -> store
+            }
+        )
+
     fun prepareListenerKeyStore() {
         val directory = keyStoreDir()?.let(::File)?.toPath() ?: return
         val keyStore = directory.resolve("$APPLICATION_NAME_LOWER_CASE.jks")

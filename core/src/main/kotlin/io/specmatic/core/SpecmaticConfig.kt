@@ -285,6 +285,12 @@ interface SpecmaticConfig {
     fun getTestHttpsConfiguration(): CertRegistry
 
     @JsonIgnore
+    fun getTestFixturesHttpsConfiguration(specType: SpecType): CertRegistry
+
+    @JsonIgnore
+    fun getMockFixturesHttpsConfiguration(specType: SpecType): CertRegistry
+
+    @JsonIgnore
     fun getStubGracefulRestartTimeoutInMilliseconds(): Long?
 
     @JsonIgnore

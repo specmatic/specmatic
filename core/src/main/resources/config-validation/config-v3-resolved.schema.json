@@ -73,6 +73,57 @@
     }
   ],
   "definitions": {
+    "FixturesDefinition": {
+      "title": "Fixtures configuration",
+      "description": "Configuration for fixtures executed during testing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "http": {
+          "$ref": "#/definitions/HttpFixturesDefinition",
+          "title": "HTTP fixtures configuration",
+          "description": "Transport configuration for HTTP fixtures."
+        }
+      }
+    },
+    "HttpFixturesDefinition": {
+      "title": "HTTP fixtures configuration",
+      "description": "Transport configuration for HTTP fixtures.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "certificates": {
+          "type": "array",
+          "title": "HTTP fixture client certificates",
+          "description": "Client certificates presented by HTTP fixtures when calling HTTPS targets.",
+          "items": {
+            "$ref": "#/definitions/FixtureCertificateEntry"
+          }
+        }
+      }
+    },
+    "FixtureCertificateEntry": {
+      "title": "HTTP fixture certificate entry",
+      "description": "Associates an HTTPS baseUrl (or '*' wildcard) with a client certificate for mTLS.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baseUrl",
+        "clientCert"
+      ],
+      "properties": {
+        "baseUrl": {
+          "type": "string",
+          "title": "Target base URL",
+          "description": "An https:// base URL matching the HTTP fixture target, or '*' as a wildcard fallback."
+        },
+        "clientCert": {
+          "$ref": "#/definitions/RefOrCert",
+          "title": "Client certificate",
+          "description": "TLS client certificate settings or a reference to a named certificate in components.certificates."
+        }
+      }
+    },
     "Reference": {
       "title": "Reference",
       "type": "object",
@@ -1840,6 +1891,11 @@
           "title": "Test certificate",
           "description": "TLS certificate settings or a reference to a named certificate."
         },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for OpenAPI tests, such as HTTP fixture client certificates."
+        },
         "specs": {
           "type": "array",
           "title": "Specification overrides",
@@ -1904,6 +1960,11 @@
           "$ref": "#/definitions/RefOrCert",
           "title": "Mock certificate",
           "description": "TLS certificate settings or a reference to a named certificate."
+        },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for OpenAPI mocks, such as HTTP fixture client certificates."
         },
         "specs": {
           "type": "array",
@@ -2023,6 +2084,11 @@
           "title": "Subscriber readiness wait time",
           "description": "Time in milliseconds to wait for an asynchronous subscriber to become ready."
         },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for AsyncAPI tests, such as HTTP fixture client certificates."
+        },
         "specs": {
           "type": "array",
           "title": "Specification overrides",
@@ -2057,6 +2123,11 @@
           "description": "Deprecated optional in-memory broker settings used by asynchronous mocks.",
           "deprecationMessage": "Replace inMemoryBroker with a server entry within servers with 'type' set to 'in-memory'."
         },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for AsyncAPI mocks, such as HTTP fixture client certificates."
+        },
         "specs": {
           "type": "array",
           "title": "Specification overrides",
@@ -2084,6 +2155,11 @@
           "title": "Run mode",
           "description": "Test branch discriminator."
         },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for GraphQL SDL tests, such as HTTP fixture client certificates."
+        },
         "specs": {
           "type": "array",
           "title": "Specification overrides",
@@ -2110,6 +2186,11 @@
           "const": "mock",
           "title": "Mock mode",
           "description": "Mock branch discriminator."
+        },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for GraphQL SDL mocks, such as HTTP fixture client certificates."
         },
         "specs": {
           "type": "array",
@@ -2152,6 +2233,11 @@
           "title": "gRPC request timeout",
           "description": "Maximum time in milliseconds to wait for a gRPC request."
         },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for Protobuf tests, such as HTTP fixture client certificates."
+        },
         "specs": {
           "type": "array",
           "title": "Specification overrides",
@@ -2178,6 +2264,11 @@
           "const": "mock",
           "title": "Mock mode",
           "description": "Mock branch discriminator."
+        },
+        "fixtures": {
+          "$ref": "#/definitions/FixturesDefinition",
+          "title": "Fixtures configuration",
+          "description": "Configuration for fixtures executed for Protobuf mocks, such as HTTP fixture client certificates."
         },
         "specs": {
           "type": "array",

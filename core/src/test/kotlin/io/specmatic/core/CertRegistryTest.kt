@@ -9,6 +9,33 @@ import java.security.KeyStore
 
 class CertRegistryTest {
     @Test
+    fun `identical certificates can be shared across registries without becoming conflicts`() {
+        val config = httpsConfig("shared.jks")
+        val key = KeyData(emptyKeyStore(), "password", keyAlias = "shared")
+        val registry = CertRegistry.empty()
+            .plusWildCard(config).plusWildCard(config)
+            .plus("https://api.example.com", config).plus("https://api.example.com", config)
+            .toKeyDataRegistry { key }
+
+        assertThat(registry.get("api.example.com", -1)).isEqualTo(key)
+        assertThat(registry.get("other.example.com", -1)).isEqualTo(key)
+    }
+
+    @Test
+    fun `omitted and explicit default HTTPS ports select distinct certificates`() {
+        val omittedConfig = httpsConfig("omitted.jks")
+        val omittedKey = KeyData(emptyKeyStore(), "password", keyAlias = "omitted")
+        val explicitKey = KeyData(emptyKeyStore(), "password", keyAlias = "explicit")
+        val registry = CertRegistry.empty()
+            .plus("https://api.example.com", omittedConfig)
+            .plus("https://api.example.com:443", httpsConfig("explicit.jks"))
+            .toKeyDataRegistry { if (it == omittedConfig) omittedKey else explicitKey }
+
+        assertThat(registry.get("api.example.com", -1)).isEqualTo(omittedKey)
+        assertThat(registry.get("api.example.com", 443)).isEqualTo(explicitKey)
+    }
+
+    @Test
     fun `toKeyDataRegistry should fail when multiple certs map to same host and port`() {
         val registry = CertRegistry.empty()
             .plus("https://api.example.com:9443", httpsConfig("client-a.jks"))
