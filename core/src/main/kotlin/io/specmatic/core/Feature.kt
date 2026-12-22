@@ -1221,6 +1221,7 @@ data class Feature(
         val partialStub = checkNotNull(scenarioStub.partial)
         val result = matchRequestScenariosWithEarlySuccess(
             request = request,
+            responseStatus = partialStub.response.status,
             prepare = { scenario ->
                 scenario.resolveExample(
                     data = scenarioStub.data,

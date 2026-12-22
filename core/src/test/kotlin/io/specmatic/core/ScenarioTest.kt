@@ -16,6 +16,7 @@ import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.core.value.NumberValue
 import io.specmatic.core.value.StringValue
 import io.specmatic.license.core.SpecmaticProtocol
+import io.specmatic.mock.ScenarioStub
 import io.specmatic.reporter.internal.dto.operation.APIOperation
 import io.specmatic.reporter.model.OpenAPIOperation
 import io.specmatic.reporter.model.SpecType
@@ -99,6 +100,172 @@ class ScenarioTest {
             ) as Result.Failure
 
             assertThat(result.failureReason?.name).isEqualTo(expectedFailureReason.takeUnless { it == "null" })
+        }
+    }
+
+    @Nested
+    inner class UnauthorizedExampleValidation {
+        private val scenario = scenarioWithResponseStatus(401, setOf(401)).let {
+            it.copy(httpRequestPattern = it.httpRequestPattern.copy(
+                securitySchemes = listOf(CompositeSecurityScheme(listOf(
+                    BearerSecurityScheme("generated-token"),
+                    APIKeyInQueryParamSecurityScheme(name = "key", apiKey = "generated-key"),
+                ))),
+                httpQueryParamPattern = HttpQueryParamPattern(mapOf(
+                    "page" to QueryParameterScalarPattern(NumberPattern()),
+                )),
+            ))
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = [400, 422])
+        fun `mock request matching uses supplied error status even when response status is incompatible`(responseStatus: Int) {
+            val request = HttpRequest(
+                method = "GET",
+                path = "/items",
+                headers = mapOf(AUTHORIZATION to "malformed"),
+                queryParametersMap = mapOf("page" to "wrong"),
+            )
+
+            val result = scenario.matchesMock(request, HttpResponse(responseStatus)) as Result.Failure
+            assertThat(result.reportString().lowercase()).contains("status").doesNotContain("page")
+        }
+
+        @ParameterizedTest
+        @CsvSource("401, true", "200, false", "400, true", "422, true")
+        fun `mock example uses the request policy for its response status`(status: Int, accepted: Boolean) {
+            val example = scenario.copy(httpResponsePattern = HttpResponsePattern(status = status))
+            val request = HttpRequest(
+                method = "GET",
+                path = "/items",
+                queryParametersMap = mapOf("page" to "1"),
+                headers = mapOf(AUTHORIZATION to "malformed"),
+            )
+
+            assertThat(example.matchesMock(request, HttpResponse(status)).isSuccess()).isEqualTo(accepted)
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = ["", "malformed", "Bearer authored-token"])
+        fun `401 validates business fields independently of composite credentials`(authorization: String) {
+            val request = HttpRequest(
+                method = "GET",
+                path = "/items",
+                headers = mapOf(AUTHORIZATION to authorization),
+                queryParams = QueryParameters(mapOf("key" to "", "page" to "1")),
+            )
+
+            assertThat(scenario.matchesMock(request, HttpResponse(401)).isSuccess()).isTrue()
+            val invalid = request.copy(queryParams = QueryParameters(mapOf("key" to "", "page" to "wrong")))
+            assertThat(scenario.matchesMock(invalid, HttpResponse(401)).reportString()).contains("page")
+        }
+
+        @ParameterizedTest
+        @CsvSource(
+            "401, false, 1, true",
+            "401, false, wrong, true",
+            "401, false, omitted, true",
+            "401, true, omitted, true",
+            "401, true, wrong, true",
+            "400, false, wrong, true",
+            "422, false, wrong, true",
+            "200, false, wrong, false",
+        )
+        fun `row validation retains the existing 4xx failure policy`(
+            status: Int,
+            isPartial: Boolean,
+            page: String,
+            accepted: Boolean,
+        ) {
+            val request = HttpRequest(
+                method = "GET",
+                path = "/items",
+                headers = mapOf(AUTHORIZATION to "malformed"),
+                queryParametersMap = if (page == "omitted") emptyMap() else mapOf("page" to page),
+            )
+
+            val row = Row(requestExample = request, responseExample = HttpResponse(status), isPartial = isPartial)
+            val example = scenario.copy(
+                examples = listOf(Examples(emptyList(), listOf(row))),
+                httpResponsePattern = HttpResponsePattern(status = status),
+            )
+
+            if (accepted) {
+                assertDoesNotThrow { example.validExamplesOrException(DefaultStrategies) }
+            } else {
+                val failure = assertThrows<ContractException> { example.validExamplesOrException(DefaultStrategies) }
+                assertThat(failure.message).contains("page")
+            }
+        }
+
+        @ParameterizedTest
+        @CsvSource("1, true", "wrong, false")
+        fun `a default response skips 401 security but retains row request validation`(page: String, accepted: Boolean) {
+            val request = HttpRequest(
+                method = "GET",
+                path = "/items",
+                queryParametersMap = mapOf("page" to page),
+                headers = mapOf(AUTHORIZATION to "malformed"),
+            )
+
+            val row = Row(requestExample = request, responseExample = HttpResponse(401))
+            val example = scenario.copy(
+                examples = listOf(Examples(emptyList(), listOf(row))),
+                httpResponsePattern = HttpResponsePattern(status = DEFAULT_RESPONSE_CODE),
+            )
+
+            if (accepted) {
+                assertDoesNotThrow { example.validExamplesOrException(DefaultStrategies) }
+            } else {
+                val failure = assertThrows<ContractException> { example.validExamplesOrException(DefaultStrategies) }
+                assertThat(failure.message).contains("page").doesNotContain("must be prefixed")
+            }
+        }
+
+        @ParameterizedTest
+        @CsvSource("400, true", "422, true", "200, false")
+        fun `default response rows use the explicit 400 and 422 request validation policy`(status: Int, accepted: Boolean) {
+            val request = HttpRequest(
+                method = "GET",
+                path = "/items",
+                headers = mapOf(AUTHORIZATION to "malformed"),
+                queryParametersMap = mapOf("page" to "wrong"),
+            )
+
+            val row = Row(requestExample = request, responseExample = HttpResponse(status))
+            val example = scenario.copy(
+                examples = listOf(Examples(emptyList(), listOf(row))),
+                httpResponsePattern = HttpResponsePattern(status = DEFAULT_RESPONSE_CODE),
+            )
+
+            if (accepted) {
+                assertDoesNotThrow { example.validExamplesOrException(DefaultStrategies) }
+            } else {
+                val failure = assertThrows<ContractException> { example.validExamplesOrException(DefaultStrategies) }
+                assertThat(failure.message).contains("page")
+            }
+        }
+
+        @ParameterizedTest
+        @CsvSource("401, omitted, true", "401, wrong, false", "400, wrong, true", "422, wrong, true")
+        fun `partial mocks keep their resolver and status-dependent request checks`(status: Int, page: String, accepted: Boolean) {
+            val example = scenario.copy(httpResponsePattern = HttpResponsePattern(status = status))
+            val request = HttpRequest(
+                method = "GET",
+                path = "/items",
+                headers = mapOf(AUTHORIZATION to "malformed"),
+                queryParametersMap = if (page == "omitted") emptyMap() else mapOf("page" to page),
+            )
+
+            val result = example.matchesPartial(ScenarioStub(request = request, response = HttpResponse(status)), DefaultMismatchMessages)
+            assertThat(result.isSuccess()).withFailMessage(result.reportString()).isEqualTo(accepted)
+        }
+
+        @Test
+        fun `401 mock example still validates the response body`() {
+            val example = scenario.copy(httpResponsePattern = HttpResponsePattern(status = 401, body = NumberPattern()))
+            val request = HttpRequest(method = "GET", path = "/items", queryParametersMap = mapOf("page" to "1"))
+            assertThat(example.matchesMock(request, HttpResponse(401, "invalid")).reportString()).contains("RESPONSE.BODY")
         }
     }
 

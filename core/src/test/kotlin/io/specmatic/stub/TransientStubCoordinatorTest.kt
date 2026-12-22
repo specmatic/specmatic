@@ -2,16 +2,22 @@ package io.specmatic.stub
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.spyk
+import io.mockk.unmockkObject
 import io.mockk.verify
 import io.specmatic.core.HttpRequest
+import io.specmatic.core.HttpQueryParamPattern
 import io.specmatic.core.HttpResponse
 import io.specmatic.core.HttpResponsePattern
+import io.specmatic.core.HttpRequestPattern
 import io.specmatic.core.Resolver
 import io.specmatic.core.Result
 import io.specmatic.core.Scenario
+import io.specmatic.core.buildHttpPathPattern
 import io.specmatic.core.pattern.ContractException
 import io.specmatic.core.pattern.NumberPattern
+import io.specmatic.core.pattern.QueryParameterScalarPattern
 import io.specmatic.core.pattern.StringPattern
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.core.value.NumberValue
@@ -25,18 +31,109 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Callable
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.MILLISECONDS
 import java.util.concurrent.TimeUnit.SECONDS
+import java.util.concurrent.atomic.AtomicInteger
 
 class TransientStubCoordinatorTest {
     private val request = HttpRequest("GET", "/orders")
 
     @Nested
     inner class ResponsePreparation {
+        @ParameterizedTest
+        @ValueSource(booleans = [false, true])
+        fun `transient preflight leaves custom matcher for actual full and partial matching`(partial: Boolean) {
+            val request = HttpRequest("GET", "/orders")
+            val response = HttpResponse(status = 200, body = StringValue("matched"))
+
+            val matcherCalls = AtomicInteger()
+            val utilizationCalls = AtomicInteger()
+            val requestPattern = request.toPattern()
+
+            val scenarioStub = if (partial) {
+                ScenarioStub(partial = ScenarioStub(request = request, response = response), stubToken = "one-shot")
+            } else {
+                ScenarioStub(request = request, response = response, stubToken = "one-shot")
+            }
+
+            val stubData = HttpStubData(
+                response = response,
+                resolver = Resolver(),
+                scenarioStub = scenarioStub,
+                requestType = requestPattern,
+                responsePattern = HttpResponsePattern(response),
+            )
+
+            val candidateList = ThreadSafeListOfStubs(mutableListOf(stubData), emptyMap())
+            mockkObject(HttpStubMatcherFactory.Companion)
+            try {
+                every { HttpStubMatcherFactory.load() } returns HttpStubMatcherFactory {
+                    object : HttpStubMatcher {
+                        override fun matches(httpRequest: HttpRequest): Result {
+                            matcherCalls.incrementAndGet()
+                            return Result.Success()
+                        }
+
+                        override fun utilize(): Boolean {
+                            utilizationCalls.incrementAndGet()
+                            return true
+                        }
+                    }
+                }
+
+                assertThat(candidateList.hasPotentialTransientMatch(request)).isTrue()
+                assertThat(matcherCalls).hasValue(0)
+                assertThat(utilizationCalls).hasValue(0)
+
+                val expectations = HttpExpectations(static = mutableListOf(), transient = mutableListOf(stubData))
+                val servedResponse = expectations.withMatchingStub(request) { it.response }.first
+
+                assertThat(servedResponse).isEqualTo(response)
+                assertThat(matcherCalls).hasValue(1)
+                assertThat(utilizationCalls).hasValue(1)
+                assertThat(expectations.transientStubCount).isZero()
+            } finally {
+                unmockkObject(HttpStubMatcherFactory.Companion)
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = [200, 400, 401, 405, 415, 422])
+        fun `partial preflight checks authored fields regardless of response status`(status: Int) {
+            val requestPattern = HttpRequestPattern(
+                method = "GET",
+                httpPathPattern = buildHttpPathPattern("/orders"),
+                httpQueryParamPattern = HttpQueryParamPattern(
+                    mapOf("page" to QueryParameterScalarPattern(NumberPattern())),
+                ),
+            )
+
+            val response = HttpResponse(status = status, body = StringValue("matched"))
+            val authoredRequest = HttpRequest("GET", "/orders", queryParametersMap = mapOf("page" to "1"))
+            val stub = HttpStubData(
+                response = response,
+                resolver = Resolver(),
+                requestType = requestPattern,
+                responsePattern = HttpResponsePattern(response),
+                scenarioStub = ScenarioStub(
+                    stubToken = "one-shot",
+                    partial = ScenarioStub(request = authoredRequest, response = response),
+                ),
+            )
+
+            val candidates = ThreadSafeListOfStubs(mutableListOf(stub), emptyMap())
+            assertThat(candidates.hasPotentialTransientMatch(authoredRequest)).isTrue()
+            assertThat(candidates.hasPotentialTransientMatch(
+                HttpRequest("GET", "/orders", queryParametersMap = mapOf("page" to "2")),
+            )).isFalse()
+        }
+
         @Test
         fun `transient serving uses a response-filled copy and utilization receives the queued instance`() {
             val originalRequest = HttpRequest("GET", "/orders/(ID:number)")

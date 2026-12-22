@@ -669,8 +669,11 @@ data class Scenario(
             )
 
             val result = when (resolvedRequest) {
-                is HasValue -> specialized.matchesRequestExample(resolvedRequest.value, resolverForExample)
                 is ReturnFailure -> return resolvedRequest.toFailure().updateScenario(this)
+                is HasValue -> {
+                    val responseStatus = row.responseExample?.status ?: status
+                    specialized.matchesRequestForResponseStatus(resolvedRequest.value, responseStatus, resolverForExample)
+                }
             }
 
             if(result is Result.Failure && !status.toString().startsWith("4"))
@@ -976,15 +979,13 @@ data class Scenario(
     }
 
     private fun matchesRequestForResponseStatus(request: HttpRequest, responseStatus: Int, resolver: Resolver): Result {
-        return httpRequestPattern.matchesUndeclaredRequestFor(responseStatus, request, resolver)?.updateScenario(this)
-            ?: when (responseStatus) {
-                in invalidRequestStatuses -> httpRequestPattern.matchesPathStructureMethodAndContentType(request, resolver)
-                else -> matches(request, resolver)
-            }
-    }
-
-    private fun matchesRequestExample(request: HttpRequest, resolver: Resolver): Result {
-        return httpRequestPattern.matchesExampleRequest(request, resolver).updateScenario(this)
+        return try {
+            httpRequestPattern
+                .matchesForResponseStatus(responseStatus, request, resolver)
+                .updateScenario(this)
+        } catch (exception: Throwable) {
+            Result.Failure("Exception: ${exception.message}")
+        }
     }
 
     private fun requestExampleBelongsToScenario(
@@ -1059,10 +1060,7 @@ data class Scenario(
         val updatedResolver = resolver.copy(mockMode = true, mismatchMessages = mismatchMessages).partializeKeyCheck()
 
         val requestMatch = attempt(breadCrumb = "REQUEST") {
-            if (template.response.status !in invalidRequestStatuses) {
-                return@attempt httpRequestPattern.matches(template.request, updatedResolver, updatedResolver)
-            }
-            httpRequestPattern.matchesPathStructureMethodAndContentType(template.request, updatedResolver)
+            matchesRequestForResponseStatus(template.request, template.response.status, updatedResolver)
         }
 
         val responseMatch = attempt(breadCrumb = "RESPONSE") {

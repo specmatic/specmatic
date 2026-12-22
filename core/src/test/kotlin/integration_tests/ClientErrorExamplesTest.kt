@@ -32,7 +32,7 @@ class ClientErrorExamplesTest {
     lateinit var tempDir: File
 
     @ParameterizedTest
-    @CsvSource("400,false", "422,false", "406,false", "409,false", "406,true", "409,true")
+    @CsvSource("400,false", "401,false", "401,true", "422,false", "406,false", "409,false", "406,true", "409,true")
     fun `explicit client error examples preserve invalid request values through execution`(status: Int, intercepted: Boolean) {
         val feature = loadFeature(status)
         val tests = feature.generateContractTests().toList()

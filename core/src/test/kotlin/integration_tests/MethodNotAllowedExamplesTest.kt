@@ -2,6 +2,7 @@ package integration_tests
 
 import io.specmatic.testPort
 import io.specmatic.conversions.OpenApiSpecification
+import io.specmatic.core.DefaultMismatchMessages
 import io.specmatic.conversions.OpenApiLintViolations
 import io.specmatic.conversions.lenient.CollectorContext
 import io.specmatic.conversions.missingRequestExampleErrorMessageForTest
@@ -29,11 +30,128 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import java.io.File
 
 class MethodNotAllowedExamplesTest {
     @TempDir
     lateinit var tempDir: File
+
+    @ParameterizedTest
+    @CsvSource("PATCH, true", "POST, false")
+    fun `partial 405 example requires an undeclared method`(method: String, accepted: Boolean) {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val scenario = feature.scenarios.single { it.method == "POST" && it.status == 405 }
+        val partial = ScenarioStub(
+            request = HttpRequest(
+                method = method,
+                path = "/orders",
+                headers = mapOf("Content-Type" to "application/json"),
+                body = parsedJSONObject("{}"),
+            ),
+            response = HttpResponse(
+                status = 405,
+                body = parsedJSONObject("{}"),
+                headers = mapOf("Content-Type" to "application/json"),
+            ),
+        )
+
+        val result = scenario.matchesPartial(partial, DefaultMismatchMessages)
+        if (accepted) {
+            assertThat(result.isSuccess()).withFailMessage(result.reportString()).isTrue()
+        } else {
+            val failure = result as Result.Failure
+            assertThat(failure.reportString()).contains("Expected method not to be one of POST, PUT")
+            assertThat(failure.toMatchFailureDetails().breadCrumbs).containsExactly("REQUEST", "METHOD")
+        }
+    }
+
+    @Test
+    fun `valid partial 405 example can be registered with the mock`() {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val request = HttpRequest(
+            method = "PATCH",
+            path = "/orders",
+            body = parsedJSONObject("""{"data":"found"}"""),
+            headers = mapOf("Content-Type" to "application/json"),
+        )
+
+        val exampleBody = parsedJSONObject("""{"error":"authored partial 405"}""")
+        val example = ScenarioStub(partial = ScenarioStub(
+            request = request,
+            response = HttpResponse(
+                status = 405,
+                body = exampleBody,
+                headers = mapOf("Content-Type" to "application/json"),
+            ),
+        ))
+
+        assertThat(feature.matchingStub(example).scenario?.status).isEqualTo(405)
+    }
+
+    @Test
+    fun `partial 405 serving applies the request body regex to undeclared variant matches`() {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val request = HttpRequest(
+            method = "PATCH",
+            path = "/orders",
+            body = parsedJSONObject("""{"data":"found"}"""),
+            headers = mapOf("Content-Type" to "application/json"),
+        )
+
+        val response = HttpResponse(
+            status = 405,
+            body = parsedJSONObject("""{"error":"authored partial 405"}"""),
+            headers = mapOf("Content-Type" to "application/json"),
+        )
+
+        val stub = feature.matchingStub(
+            ScenarioStub(
+                requestBodyRegex = Regex("(?s).*found.*"),
+                partial = ScenarioStub(request = request, response = response),
+            )
+        )
+
+        val match = stub.matchesPartial(request)
+        assertThat(match.isSuccess()).withFailMessage(match.reportString()).isTrue()
+        assertThat(stub.matchesPartial(request.copy(body = parsedJSONObject("""{"data":"other"}"""))).isSuccess())
+            .isFalse()
+    }
+
+    @Test
+    fun `partial 405 serves authored hits and falls back for misses`() {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val exampleRequest = HttpRequest(
+            method = "PATCH", path = "/orders",
+            body = parsedJSONObject("""{"data":"found"}"""),
+            headers = mapOf("Content-Type" to "application/json"),
+        )
+
+        val exampleResponse = HttpResponse(
+            status = 405,
+            headers = mapOf("Content-Type" to "application/json"),
+            body = parsedJSONObject("""{"error":"authored partial 405"}"""),
+        )
+
+        val partial = ScenarioStub(partial = ScenarioStub(request = exampleRequest, response = exampleResponse))
+        val authoredMissRequest = exampleRequest.copy(body = parsedJSONObject("""{"data":"other"}"""))
+        val ordinaryFallback = HttpStub(feature, port = testPort()).use {
+            it.client.execute(authoredMissRequest)
+        }
+
+        HttpStub(feature, listOf(partial), port = testPort()).use { stub ->
+            val hit = stub.client.execute(exampleRequest)
+            val authoredMiss = stub.client.execute(authoredMissRequest)
+            val specInvalidMiss = stub.client.execute(exampleRequest.copy(body = parsedJSONObject("{}")))
+
+            assertThat(hit.status).isEqualTo(405)
+            assertThat(hit.body).isEqualTo(exampleResponse.body)
+            assertThat(authoredMiss.status).isEqualTo(ordinaryFallback.status)
+            assertThat(authoredMiss.body).isEqualTo(ordinaryFallback.body)
+            assertThat(specInvalidMiss.status).isEqualTo(400)
+        }
+    }
 
     @Test
     fun `external 405 example with undeclared method loads and runs as a contract test`() {
