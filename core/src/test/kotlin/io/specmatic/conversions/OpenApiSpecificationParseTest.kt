@@ -351,9 +351,9 @@ class OpenApiSpecificationParseTest {
                     )
                 )
 
-            val badRequestOrDefault = feature.getBadRequestsOrDefault(scenariosByStatus.getValue(200))!!
-            assertThat(badRequestOrDefault.supportsStatus("200")).isFalse()
-            assertThat(badRequestOrDefault.supportsStatus("202")).isTrue()
+            val responseExpectations = feature.getBadRequestsOrDefault(scenariosByStatus.getValue(200))!!
+            assertThat(responseExpectations.supportsStatus("200")).isFalse()
+            assertThat(responseExpectations.supportsStatus("202")).isTrue()
         }
     }
 

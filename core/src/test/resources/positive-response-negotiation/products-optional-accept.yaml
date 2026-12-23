@@ -1,0 +1,70 @@
+openapi: 3.0.3
+info:
+  title: Products
+  version: 1.0.0
+paths:
+  /products:
+    post:
+      parameters:
+        - in: header
+          name: Accept
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          description: Product
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+            text/plain:
+              schema:
+                type: string
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+        default:
+          description: Other error
+          content:
+            text/plain:
+              schema:
+                type: string
+  /empty:
+    get:
+      responses:
+        '204':
+          description: No content
+        '200':
+          description: JSON
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          description: Other
+          content:
+            text/plain:
+              schema:
+                type: string

@@ -1,6 +1,6 @@
 package io.specmatic.test
 
-import io.specmatic.core.BadRequestOrDefault
+import io.specmatic.core.ResponseExpectations
 import io.specmatic.core.HttpHeadersPattern
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.HttpRequestPattern
@@ -41,8 +41,8 @@ class ScenarioTestGenerationFailureTest {
     private fun negativeScenarioWith400Responses(): Scenario {
         return scenario(status = 200, contentType = "application/json").copy(
             isNegative = true,
-            badRequestOrDefault = BadRequestOrDefault(
-                badRequestResponses = mapOf(
+            responseExpectations = ResponseExpectations(
+                responsesByStatus = mapOf(
                     400 to listOf(
                         scenario(status = 400, contentType = "application/xml"),
                         scenario(status = 400, contentType = "application/json")

@@ -21,8 +21,8 @@ import io.specmatic.core.pattern.ReturnFailure
 import io.specmatic.core.pattern.ReturnValue
 import io.specmatic.core.substitution.SubstitutionImpl
 import io.specmatic.core.value.JSONObjectValue
-import io.specmatic.test.ContractTest.Companion.updateBasedOnResponseIfNegativeGeneration
 import io.specmatic.core.config.v3.components.runOptions.RunOptionType
+import io.specmatic.test.ContractTest.Companion.updateBasedOnResponse
 import io.specmatic.test.fixtures.FixtureExecutionMetadata
 import io.specmatic.test.interceptor.ContractTestInterceptor
 import io.specmatic.test.interceptor.InterceptResult
@@ -84,7 +84,7 @@ data class ScenarioAsTest(
 
     override fun testResultRecord(executionResult: ContractTestExecutionResult): TestResultRecord {
         val (result, request, response,beforeFixtureExecutionResult, afterFixtureExecutionResult) = executionResult
-        val scenario = result.scenario as? Scenario ?: updateBasedOnResponseIfNegativeGeneration(scenario, response)
+        val scenario = result.scenario as? Scenario ?: updateBasedOnResponse(scenario, response)
         val path = convertPathParameterStyle(scenario.path)
 
         return TestResultRecord(
@@ -147,7 +147,7 @@ data class ScenarioAsTest(
         val executionResult = executeTestAndReturnResultAndResponse(scenario, newExecutor, flagsBased)
         endTime = Instant.now()
 
-        val updatedTestScenario = updateBasedOnResponseIfNegativeGeneration(scenario, executionResult.response)
+        val updatedTestScenario = updateBasedOnResponse(scenario, executionResult.response)
         newExecutor.postExecuteScenario(updatedTestScenario)
         return executionResult.copy(result = executionResult.result.updateScenario(updatedTestScenario))
     }

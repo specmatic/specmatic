@@ -1,0 +1,4 @@
+{
+  "http-request": {"method": "GET", "path": "/examples/external"},
+  "http-response": {"status": 200, "headers": {"Content-Type": "application/json"}, "body": {"id": 7}}
+}

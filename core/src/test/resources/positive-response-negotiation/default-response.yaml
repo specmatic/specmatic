@@ -1,0 +1,21 @@
+openapi: 3.0.3
+info:
+  title: Default response examples
+  version: 1.0.0
+paths:
+  /default-response:
+    get:
+      responses:
+        default:
+          description: Unspecified response with two representations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+            text/plain:
+              schema:
+                type: string

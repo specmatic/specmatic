@@ -878,7 +878,7 @@ data class Feature(
         }
     }
 
-    private fun Decision<ReturnValue<Scenario>, Scenario>.checkAcceptCompatibility(): Decision<ReturnValue<Scenario>, Scenario>? {
+    private fun Decision<ReturnValue<Scenario>, Scenario>.checkAcceptAndApplyResponseExpectations(acceptResponseExpectations: AcceptResponseExpectations): Decision<ReturnValue<Scenario>, Scenario>? {
         return this.flatMap { generatedScenarioReturnValue, originalScenario, reasoning ->
             if (generatedScenarioReturnValue !is HasValue) {
                 return@flatMap Decision.Execute(generatedScenarioReturnValue, originalScenario, reasoning)
@@ -890,16 +890,49 @@ data class Feature(
                 return@flatMap Decision.Execute(generatedScenarioReturnValue, originalScenario, reasoning)
             }
 
-            val responseContentType = originalScenario.responseContentType
-            val generatedHeaders = generatedScenarioReturnValue.value.generateHeaders(flagsBased)
-            val isCompatible = isAcceptHeaderCompatibleWithResponse(requestHeaders = generatedHeaders, responseContentType = responseContentType)
-            if (isCompatible) {
-                return@flatMap Decision.Execute(generatedScenarioReturnValue, originalScenario, reasoning)
-            }
+            val headers = generatedScenario.generateHeaders(flagsBased)
+            val checked = checkAcceptCompatibility(generatedScenarioReturnValue, originalScenario, headers, reasoning)
+                ?: return null
 
-            if (generatedScenarioReturnValue.value.exampleRow.isNullOrEmpty()) return null
-            Decision.Skip(context = generatedScenarioReturnValue.value, reasoning = Reasoning(mainReason = TestSkipReason.ACCEPT_MISMATCH))
+            return checked.map { generatedReturnValue, original ->
+                generatedReturnValue.ifHasValue { generatedHasValue ->
+                    withAcceptResponseExpectations(
+                        headers = headers,
+                        original = original,
+                        generated = generatedHasValue,
+                        acceptResponseExpectations = acceptResponseExpectations
+                    )
+                }
+            }
         }
+    }
+
+    private fun checkAcceptCompatibility(
+        generated: HasValue<Scenario>,
+        original: Scenario,
+        headers: Map<String, String>,
+        reasoning: Reasoning
+    ): Decision<ReturnValue<Scenario>, Scenario>? {
+        val contentType = original.responseContentType
+        if (isAcceptHeaderCompatibleWithResponse(headers, contentType)) {
+            return Decision.Execute(generated, original, reasoning)
+        }
+
+        if (generated.value.exampleRow.isNullOrEmpty()) return null
+        return Decision.Skip(generated.value, Reasoning(mainReason = TestSkipReason.ACCEPT_MISMATCH))
+    }
+
+    private fun withAcceptResponseExpectations(
+        original: Scenario,
+        headers: Map<String, String>,
+        generated: HasValue<Scenario>,
+        acceptResponseExpectations: AcceptResponseExpectations
+    ): HasValue<Scenario> {
+        val scenario = generated.value
+        if (scenario.isNegative) return generated
+        val accept = headers.getCaseInsensitive(ACCEPT)?.value
+        val expectations = acceptResponseExpectations.forScenarioWithAccept(original, scenario, accept) ?: return generated
+        return HasValue(scenario.copy(responseExpectations = expectations), generated.valueDetails)
     }
 
     fun generateContractTests(
@@ -918,10 +951,11 @@ data class Feature(
         scenarios: Sequence<Decision<Scenario, Scenario>> = emptySequence(),
         fn: (Scenario, Row) -> Scenario = { s, _ -> s },
     ): Sequence<Decision<ContractTest, Scenario>> {
+        val acceptResponseExpectations = AcceptResponseExpectations(originalScenarios)
         val workflow = Workflow(specmaticConfig.getWorkflowDetails() ?: WorkflowDetails.default)
 
         return generateContractTestScenariosWithDecision(originalScenarios, scenarios, fn).mapNotNull { decision ->
-            decision.normalizeAcceptHeader().checkAcceptCompatibility()
+            decision.normalizeAcceptHeader().checkAcceptAndApplyResponseExpectations(acceptResponseExpectations)
         }.map { decision ->
             decision.flatMap { returnValue, originalScenario, reasoning ->
                 returnValue.realise(
@@ -969,29 +1003,6 @@ data class Feature(
         return generatedScenario.copy(
             httpRequestPattern = generatedScenario.httpRequestPattern.copy(headersPattern = updatedHeadersPattern)
         )
-    }
-
-    fun createContractTestFromExampleFile(filePath: String): ReturnValue<ContractTest> {
-        val example = ScenarioStub.readFromFile(File(filePath))
-        val isBadRequest = example.responseElsePartialResponse().status in invalidRequestStatuses
-
-        val originalScenario = scenarios.firstOrNull { scenario ->
-            val matchResult = scenario.matches(
-                httpRequest = example.requestElsePartialRequest(),
-                httpResponse = example.responseElsePartialResponse(),
-                mismatchMessages = DefaultMismatchMessages,
-                flagsBased = flagsBased,
-                isPartial = example.isPartial()
-            )
-            matchResult.isSuccess() || (matchResult as Result.Failure).hasReason(FailureReason.URLPathParamMismatchButSameStructure) && isBadRequest
-        } ?: return HasFailure(Result.Failure("Could not find an API matching example $filePath"))
-
-        val exampleRow = example.toRow(specmaticConfig)
-        return originalScenario.newBasedOn(exampleRow, flagsBased.withoutGenerativeTests()).map {
-            it.ifHasValue { rValue ->
-                HasValue(scenarioAsTest(rValue.value, rValue.comments(), Workflow(), originalScenario, scenarios))
-            }
-        }.firstOrNull() ?: HasFailure(Result.Failure("Could not generate contract test from example file $filePath"))
     }
 
     private fun scenarioAsTest(
@@ -1057,7 +1068,7 @@ data class Feature(
     }
 
     // TODO: Should this filter include requestContentType to find matchingScenarios ?
-    internal fun getBadRequestsOrDefault(scenario: Scenario, scenariosToLookInto: List<Scenario> = scenarios): BadRequestOrDefault? {
+    internal fun getBadRequestsOrDefault(scenario: Scenario, scenariosToLookInto: List<Scenario> = scenarios): ResponseExpectations? {
         val matchingScenarios = scenariosMatchingPathAndMethod(scenario, scenariosToLookInto)
 
         val badRequestResponses = matchingScenarios.filter {
@@ -1066,8 +1077,8 @@ data class Feature(
         val defaultResponses = matchingScenarios.filter { it.isDefaultResponse() }
 
         if (badRequestResponses.isEmpty() && defaultResponses.isEmpty()) return null
-        return BadRequestOrDefault(
-            badRequestResponses = badRequestResponses.groupBy(keySelector = { it.httpResponsePattern.status }),
+        return ResponseExpectations(
+            responsesByStatus = badRequestResponses.groupBy(keySelector = { it.httpResponsePattern.status }),
             defaultResponses = defaultResponses
         )
     }
@@ -1187,7 +1198,7 @@ data class Feature(
     }
 
     private fun badRequestOrDefaultWasFilteredOut(
-        badRequestOrDefault: BadRequestOrDefault?,
+        badRequestOrDefault: ResponseExpectations?,
         originalScenario: Scenario,
         originalScenarios: List<Scenario>
     ): Boolean = badRequestOrDefault == null && getBadRequestsOrDefault(originalScenario, originalScenarios) != null

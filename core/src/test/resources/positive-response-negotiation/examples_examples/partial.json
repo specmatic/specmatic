@@ -1,0 +1,6 @@
+{
+  "partial": {
+    "http-request": {"method": "GET", "path": "/examples/partial"},
+    "http-response": {"status": 200, "headers": {"Content-Type": "application/json"}, "body": {}}
+  }
+}
