@@ -17,6 +17,8 @@ import java.io.File
 import io.specmatic.reporter.model.SpecType
 import io.specmatic.core.config.validation.ConfigValidationOutput
 
+// TODO: Revisit the need for specification-specific run options in core
+// and explore alternative ways to support their functionality without exposing other-protocol-specific configuration models.
 interface IRunOptions {
     val specs: List<IRunOptionSpecification>?
     val config: Map<String, Any>

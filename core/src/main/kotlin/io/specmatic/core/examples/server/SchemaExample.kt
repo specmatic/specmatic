@@ -6,6 +6,7 @@ import io.specmatic.core.value.StringValue
 import io.specmatic.core.value.Value
 import java.io.File
 
+// TODO: Reassess whether standalone schema examples are still needed, including their capabilities.
 data class SchemaExample(val json: Value, val file: File) {
     companion object {
         val SCHEMA_IDENTIFIER_REGEX = Regex("^resource(?:\\.(\\w+))?\\.(\\w+)\\.example\\.json\$")

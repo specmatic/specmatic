@@ -18,6 +18,8 @@ enum class ConfigSchemaOutputFormat {
     HIERARCHICAL,
 }
 
+// TODO: Split the configuration schemas into core and other-protocol schemas,
+// while still ensuring consistent validation and diagnostic reporting across both.
 class ConfigSchemaValidator {
     private val schemas = SpecmaticConfigVersion.entries
         .filter { it != SpecmaticConfigVersion.VERSION_1 }

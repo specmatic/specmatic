@@ -50,6 +50,8 @@ class ResponseMediaTypeMatcher(supportedFormats: Set<String> = configuredFormats
     companion object {
         const val FORMATS_PROPERTY = "specmatic.contentType.syntaxFormats"
         private val DEFAULT_FORMATS = setOf("json", "xml", "yaml")
+
+        // TODO: Expose supported media type syntax formats through Specmatic configuration instead of relying solely on a system property.
         private fun configuredFormats(): Set<String> =
             Flags.getCommaSeparatedList(FORMATS_PROPERTY)
                 ?.toSet()?.takeIf { it.isNotEmpty() }

@@ -4,6 +4,7 @@ import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.log.logger
 import java.io.File
 
+// TODO: Reuse this classifier consistently across validation, mocking, testing and other entry points that discover specifications and examples.
 class RecursiveSpecificationAndExampleClassifier(
     private val specmaticConfig: SpecmaticConfig,
     private val strategy: SpecCompatibilityChecker,
