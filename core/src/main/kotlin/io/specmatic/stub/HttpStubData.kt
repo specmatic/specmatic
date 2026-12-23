@@ -2,7 +2,9 @@ package io.specmatic.stub
 
 import io.specmatic.core.*
 import io.specmatic.core.log.logger
+import io.specmatic.core.matchers.MatcherResolutionMode
 import io.specmatic.core.pattern.ContractException
+import io.specmatic.core.pattern.IgnoreUnexpectedKeys
 import io.specmatic.core.pattern.attempt
 import io.specmatic.core.utilities.ExternalCommand
 import io.specmatic.core.utilities.capitalizeFirstChar
@@ -104,7 +106,41 @@ data class HttpStubData(
     }
 
     internal fun matchesRequestPattern(httpRequest: HttpRequest): Result {
-        return matchExample(httpRequest)
+        return partial
+            ?.let { matchesAuthoredPartialRequest(httpRequest) }
+            ?: matchExample(httpRequest)
+    }
+
+    internal fun matchesPartial(httpRequest: HttpRequest): Result {
+        val responseStatus = checkNotNull(partial).response.status
+        val specificationMatch = requestType.matchesForResponseStatus(
+            request = httpRequest,
+            responseStatus = responseStatus,
+            requestBodyRegex = requestBodyRegex,
+            resolver = resolver.disableOverrideUnexpectedKeyCheck().copy(mismatchMessages = defaultMismatchMessages),
+        )
+
+        if (specificationMatch is Result.Failure) return specificationMatch
+        return stubMatcher.value?.matches(httpRequest) ?: Result.Success()
+    }
+
+    internal fun matchesAuthoredPartialRequest(httpRequest: HttpRequest): Result {
+        val partialStub = checkNotNull(partial)
+        val partialResolver = resolver.withUnexpectedKeyCheck(IgnoreUnexpectedKeys)
+        return requestType.resolveTemplates(
+            data = data,
+            resolver = resolver,
+            request = partialStub.request,
+            resolutionMode = MatcherResolutionMode.LOAD_TIME,
+        ).realise(
+            orFailure = { it.toFailure() },
+            orException = { it.toFailure() },
+            hasValue = { resolvedRequest, _ ->
+                requestType
+                    .generateExactRequestPatternForStub(resolvedRequest, resolver)
+                    .matches(httpRequest, partialResolver)
+            },
+        )
     }
 
     private fun invokeExternalCommand(httpRequest: HttpRequest): HttpStubData {

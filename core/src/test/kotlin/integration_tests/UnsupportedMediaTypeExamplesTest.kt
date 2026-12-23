@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.MethodSource
 import java.io.File
 import java.util.stream.Stream
@@ -38,6 +39,116 @@ import java.util.stream.Stream
 class UnsupportedMediaTypeExamplesTest {
     @TempDir
     lateinit var tempDir: File
+
+    @ParameterizedTest
+    @CsvSource("text/plain, true", "application/json, false")
+    fun `partial 415 example requires an unsupported content type`(contentType: String, accepted: Boolean) {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val scenario = feature.scenarios.single { it.status == 415 }
+        val partial = ScenarioStub(
+            request = HttpRequest(
+                method = "POST",
+                path = "/orders",
+                headers = mapOf("Content-Type" to contentType),
+                body = if (accepted) StringValue("unsupported payload") else parsedJSONObject("{}"),
+            ),
+            response = unsupportedMediaTypeResponse().copy(body = parsedJSONObject("{}")),
+        )
+
+        val result = scenario.matchesPartial(partial, DefaultMismatchMessages)
+        if (accepted) {
+            assertThat(result.isSuccess()).withFailMessage(result.reportString()).isTrue()
+        } else {
+            val failure = result as Result.Failure
+            assertThat(failure.reportString())
+                .contains("Request Content-Type \"application/json\" is supported by the specification")
+            assertThat(failure.toMatchFailureDetails().breadCrumbs)
+                .containsExactly("REQUEST", "PARAMETERS", "HEADER", "Content-Type")
+        }
+    }
+
+    @Test
+    fun `valid partial 415 example can be registered with the mock`() {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val request = HttpRequest(
+            method = "POST",
+            path = "/orders",
+            body = StringValue("unsupported payload"),
+            headers = mapOf("Content-Type" to "text/plain"),
+        )
+
+        val exampleBody = parsedJSONObject("""{"error":"authored partial 415"}""")
+        val example = ScenarioStub(partial = ScenarioStub(
+            request = request,
+            response = HttpResponse(
+                status = 415,
+                body = exampleBody,
+                headers = mapOf("Content-Type" to "application/json"),
+            ),
+        ))
+
+        assertThat(feature.matchingStub(example).scenario?.status).isEqualTo(415)
+    }
+
+    @Test
+    fun `partial 415 serving applies the request body regex to undeclared variant matches`() {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val request = HttpRequest(
+            method = "POST",
+            path = "/orders",
+            body = StringValue("unsupported payload"),
+            headers = mapOf("Content-Type" to "text/plain"),
+        )
+
+        val response = HttpResponse(
+            status = 415,
+            body = parsedJSONObject("""{"error":"authored partial 415"}"""),
+            headers = mapOf("Content-Type" to "application/json"),
+        )
+
+        val stub = feature.matchingStub(
+            ScenarioStub(
+                requestBodyRegex = Regex("^unsupported payload$"),
+                partial = ScenarioStub(request = request, response = response),
+            )
+        )
+
+        assertThat(stub.matchesPartial(request).isSuccess()).isTrue()
+        assertThat(stub.matchesPartial(request.copy(body = StringValue("other payload"))).isSuccess()).isFalse()
+    }
+
+    @Test
+    fun `partial 415 serves authored hits and falls back for misses`() {
+        val feature = OpenApiSpecification.fromFile(writeSpec(ordersSpec()).path).toFeature()
+        val exampleRequest = HttpRequest(
+            method = "POST", path = "/orders",
+            headers = mapOf("Content-Type" to "text/plain"),
+            body = StringValue("unsupported payload"),
+        )
+
+        val exampleResponse = HttpResponse(
+            status = 415,
+            headers = mapOf("Content-Type" to "application/json"),
+            body = parsedJSONObject("""{"error":"authored partial 415"}"""),
+        )
+
+        val partial = ScenarioStub(partial = ScenarioStub(request = exampleRequest, response = exampleResponse))
+        HttpStub(feature, listOf(partial), port = testPort()).use { stub ->
+            val hit = stub.client.execute(exampleRequest)
+            val specValidMiss = stub.client.execute(exampleRequest.copy(body = StringValue("other payload")))
+            val specInvalidMiss = stub.client.execute(
+                exampleRequest.copy(
+                    body = parsedJSONObject("{}"),
+                    headers = mapOf("Content-Type" to "application/json"),
+                )
+            )
+
+            assertThat(hit.status).isEqualTo(415)
+            assertThat(hit.body).isEqualTo(exampleResponse.body)
+            assertThat(specInvalidMiss.status).isEqualTo(400)
+            assertThat(specValidMiss.body).isNotEqualTo(exampleResponse.body)
+        }
+    }
 
     @Test
     fun `external 415 example with unsupported request content type loads and runs as a contract test`() {

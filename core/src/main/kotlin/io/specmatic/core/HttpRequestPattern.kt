@@ -1,4 +1,5 @@
 package io.specmatic.core
+import io.ktor.http.HttpStatusCode
 import io.ktor.util.*
 import io.specmatic.conversions.NoSecurityScheme
 import io.specmatic.conversions.OpenAPISecurityScheme
@@ -463,9 +464,40 @@ data class HttpRequestPattern(
     ): Result? =
         undeclaredRequestVariantFor(responseStatus)?.matchesUndeclaredRequest(request, resolver)
 
-    internal fun matchesExampleRequest(request: HttpRequest, resolver: Resolver): Result =
-        undeclaredRequestVariant?.matchesUndeclaredRequest(request, resolver)
-            ?: matches(request, resolver, resolver)
+    internal fun matchesForResponseStatus(responseStatus: Int, request: HttpRequest, resolver: Resolver, requestBodyRegex: Regex? = null): Result {
+        matchesUndeclaredRequestFor(responseStatus, request, resolver)?.let { result ->
+            val bodyRegex = requestBodyRegex ?: return result
+            val regexResult = if (bodyRegex.matches(request.bodyString)) {
+                Success()
+            } else {
+                Failure("Request did not match regex $bodyRegex")
+            }
+
+            return Result
+                .fromResults(listOf(result, regexResult))
+                .updateScenario(result.scenario)
+        }
+
+        return when (responseStatus) {
+            in invalidRequestStatuses -> {
+                matchesPathStructureMethodAndContentType(request, resolver)
+            }
+            HttpStatusCode.Unauthorized.value -> {
+                withoutSecuritySchemeMatching().matches(request, resolver, requestBodyReqex = requestBodyRegex)
+            }
+            else -> {
+                matches(request, resolver, requestBodyReqex = requestBodyRegex)
+            }
+        }
+    }
+
+    private fun withoutSecuritySchemeMatching(): HttpRequestPattern {
+        return copy(securitySchemes = securitySchemes.map { scheme ->
+            object : OpenAPISecurityScheme by scheme {
+                override fun matches(httpRequest: HttpRequest, resolver: Resolver): Result = Success()
+            }
+        })
+    }
 
     internal fun exampleRequestBelongsToPattern(
         request: HttpRequest,

@@ -3,6 +3,7 @@ package io.specmatic.core
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import io.specmatic.conversions.BearerSecurityScheme
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.core.matchers.MatcherResolutionMode
 import io.specmatic.core.matchers.MatcherEngine
@@ -172,6 +173,28 @@ internal class ExampleResolutionTest {
             assertThat(httpStubData.scenarioStub).isSameAs(stub)
             assertThat(stub.partial?.request?.body).isEqualTo(matcherRequestBody)
             assertThat(stub.partial?.response?.body).isEqualTo(matcherResponseBody)
+        }
+
+        @Test
+        fun `loads a partial 401 example with resolved request and response references`() {
+            val original = feature.scenarios.single()
+            val unauthorized = original.copy(
+                httpResponsePattern = original.httpResponsePattern.withStatus(401),
+                httpRequestPattern = original.httpRequestPattern.copy(securitySchemes = listOf(BearerSecurityScheme())),
+            )
+
+            val partial = ScenarioStub(
+                response = externalResponse().copy(status = 401),
+                request = externalRequest().copy(headers = mapOf("Authorization" to "malformed")),
+            )
+
+            val stub = ScenarioStub(partial = partial, data = data)
+            val loaded = feature.copy(scenarios = listOf(unauthorized)).matchingStub(stub)
+
+            assertThat(loaded.scenario?.status).isEqualTo(401)
+            assertThat(loaded.scenarioStub).isSameAs(stub)
+            assertThat(matcherEngine.resolutionCalls.map { it.value }).contains(matcherRequestBody, matcherResponseBody)
+            assertThat(matcherEngine.resolutionCalls.all { it.data == data && it.resolutionMode == MatcherResolutionMode.LOAD_TIME }).isTrue()
         }
 
         @Test

@@ -4,6 +4,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.specmatic.conversions.APIKeyInHeaderSecurityScheme
 import io.specmatic.conversions.APIKeyInQueryParamSecurityScheme
+import io.specmatic.conversions.BearerSecurityScheme
 import io.specmatic.conversions.CompositeSecurityScheme
 import io.specmatic.conversions.OpenAPISecurityScheme
 import io.specmatic.core.HttpRequest
@@ -31,6 +32,42 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
 class ThreadSafeListOfStubsTest {
+    @Test
+    fun `transient preflight retains partial 401 candidate with malformed authored credentials`() {
+        val requestPattern = HttpRequestPattern(
+            method = "GET",
+            securitySchemes = listOf(BearerSecurityScheme()),
+            httpPathPattern = buildHttpPathPattern("/products"),
+        )
+
+        val authoredRequest = HttpRequest(
+            method = "GET",
+            path = "/products",
+            headers = mapOf("Authorization" to "malformed"),
+        )
+
+        val partialResponse = HttpResponse(status = 401, body = "unauthorized")
+        val scenario = Scenario(
+            specType = SpecType.OPENAPI,
+            protocol = SpecmaticProtocol.HTTP,
+            httpRequestPattern = requestPattern,
+            name = "Partial unauthorized response",
+            httpResponsePattern = HttpResponsePattern(partialResponse),
+        )
+
+        val stub = HttpStubData(
+            scenario = scenario,
+            resolver = Resolver(),
+            response = HttpResponse(),
+            requestType = requestPattern,
+            responsePattern = scenario.httpResponsePattern,
+            scenarioStub = ScenarioStub(partial = ScenarioStub(request = authoredRequest, response = partialResponse)),
+        )
+
+        val candidates = ThreadSafeListOfStubs(mutableListOf(stub), emptyMap())
+        assertThat(candidates.hasPotentialTransientMatch(authoredRequest)).isTrue()
+    }
+
     @Test
     fun `matching transient stubs should prefer a successful example with a complete security requirement`() {
         val unsecured = stubWithAuthoredRequest("unsecured", HttpRequest("GET", "/products"))
