@@ -37,7 +37,7 @@ dependencies {
         exclude(group = "com.fasterxml.jackson.module", module = "jackson-module-kotlin")
     }
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
-    implementation("com.jayway.jsonpath:json-path:2.10.0")
+    implementation("com.jayway.jsonpath:json-path:3.0.0")
 
     implementation("io.zenwave360:json-schema-ref-parser-jvm:0.9.12")
     implementation("com.networknt:json-schema-validator:2.0.1")
