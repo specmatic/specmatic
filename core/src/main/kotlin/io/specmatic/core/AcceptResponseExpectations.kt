@@ -20,8 +20,6 @@ internal class AcceptResponseExpectations(private val scenarios: List<Scenario>)
         )
     }
 
-    // TODO: Accept filtering uses declared Content-Type, while response matching
-    // can use an explicit header pattern, potentially including or excluding incorrect candidates.
     private fun matchingScenarios(original: Scenario, accept: String?): List<Scenario> {
         return scenarios.filter { scenario ->
             val contentType = scenario.responseContentType ?: return@filter false

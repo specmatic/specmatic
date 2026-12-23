@@ -33,7 +33,6 @@ class ResponseExpectations(
     }
 
     private fun findBestMatchingScenario(httpResponse: HttpResponse): BestEffortMatch? {
-        // TODO: Content-Type can be absent and still pass header validation.
         if (fallbackScenario != null && httpResponse.contentType().isNullOrBlank()) {
             return BestEffortMatch(fallbackScenario)
         }

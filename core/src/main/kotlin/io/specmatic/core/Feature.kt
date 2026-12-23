@@ -890,7 +890,6 @@ data class Feature(
                 return@flatMap Decision.Execute(generatedScenarioReturnValue, originalScenario, reasoning)
             }
 
-            // TODO: Accept compatibility uses headers that may differ from the final request.
             val headers = generatedScenario.generateHeaders(flagsBased)
             val checked = checkAcceptCompatibility(generatedScenarioReturnValue, originalScenario, headers, reasoning)
                 ?: return null
@@ -908,7 +907,6 @@ data class Feature(
         }
     }
 
-    // TODO: This can discard a deliberately incompatible negative Accept mutation.
     private fun checkAcceptCompatibility(
         generated: HasValue<Scenario>,
         original: Scenario,
@@ -917,7 +915,6 @@ data class Feature(
     ): Decision<ReturnValue<Scenario>, Scenario>? {
         val contentType = original.responseContentType
         if (isAcceptHeaderCompatibleWithResponse(headers, contentType)) {
-            // TODO: Ktor adds Accept: */* when absent. Preserve intentional omission on the wire.
             return Decision.Execute(generated, original, reasoning)
         }
 
@@ -979,7 +976,6 @@ data class Feature(
         }
     }
 
-    // TODO: Normalization can overwrite negative length and regex mutations, or violate positive string constraints.
     private fun normaliseAcceptHeaderForContractTest(generatedScenario: Scenario, originalScenario: Scenario): Scenario {
         val generatedAcceptHeaderEntry = generatedScenario.httpRequestPattern.headersPattern.pattern.entries.firstOrNull {
             withoutOptionality(it.key).equals(ACCEPT, ignoreCase = true)
