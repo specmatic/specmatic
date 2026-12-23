@@ -1,11 +1,11 @@
 package application.mcp.server.tools
 
 import application.StubCommand
+import application.specmaticCommandLine
 import io.specmatic.core.lifecycle.NoOpShutdownRegistrar
 import io.specmatic.stub.waitUntilConnectable
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
-import picocli.CommandLine
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -110,7 +110,7 @@ class MockServerTool {
         thread(name = "specmatic-mock-port-$port") {
             try {
                 System.err.println("[MockServerTool] Starting StubCommand on port $port in background thread...")
-                CommandLine(command).execute(*args.toTypedArray())
+                specmaticCommandLine(command).execute(*args.toTypedArray())
             } catch (e: Throwable) {
                 System.err.println("[MockServerTool] Error in StubCommand background thread: ${e.message}")
                 e.printStackTrace(System.err)

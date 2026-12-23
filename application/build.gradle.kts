@@ -82,7 +82,41 @@ val specmaticRuntimeClasspathArgumentProvider = objects.newInstance<SpecmaticRun
     runtimeClasspath.from(sourceSets.main.get().runtimeClasspath)
 }
 
+val checkCommandLineExceptionHandler = tasks.register("checkCommandLineExceptionHandler") {
+    group = "verification"
+    description = "Checks that Picocli CommandLine instances are created via specmaticCommandLine(...)."
+
+    val mainSources = fileTree("src/main/kotlin") {
+        include("**/*.kt")
+    }
+    inputs.files(mainSources)
+    val sourceFiles = mainSources.files
+    val projectRoot = projectDir
+    val allowlist = setOf(
+        "src/main/kotlin/application/SpecmaticCommandLine.kt",
+    )
+
+    doLast {
+        val rawConstructor = Regex("""\bCommandLine\(""")
+        val violations = sourceFiles.flatMap { source ->
+            val relativePath = source.relativeTo(projectRoot).path.replace('\\', '/')
+            if (relativePath in allowlist) return@flatMap emptyList()
+            source.readLines().mapIndexedNotNull { index, line ->
+                val trimmed = line.trim()
+                if (trimmed.startsWith("//") || trimmed.startsWith("*")) return@mapIndexedNotNull null
+                if (!rawConstructor.containsMatchIn(line)) return@mapIndexedNotNull null
+                "$relativePath:${index + 1}: $trimmed"
+            }
+        }
+
+        check(violations.isEmpty()) {
+            "Use specmaticCommandLine(...) instead of CommandLine(...) so execution errors go through SpecmaticExecutionExceptionHandler:\n${violations.joinToString("\n")}"
+        }
+    }
+}
+
 tasks.test {
+    dependsOn(checkCommandLineExceptionHandler)
     inputs.property("specmaticMcpE2eEnabled", providers.environmentVariable("SPECMATIC_MCP_E2E_ENABLED").orElse("true"))
     jvmArgumentProviders.add(junit5SystemExitArgumentProvider)
     jvmArgumentProviders.add(specmaticRuntimeClasspathArgumentProvider)

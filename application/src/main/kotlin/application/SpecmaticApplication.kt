@@ -58,7 +58,7 @@ open class SpecmaticApplication {
         }
 
         private fun createCommandLine(): CommandLine =
-            CommandLine(SpecmaticCommand()).also(SpecmaticCoreSubcommands::configure)
+            specmaticCommandLine(SpecmaticCommand()).also(SpecmaticCoreSubcommands::configure)
 
         private fun setupPicoCli() {
             System.setProperty("picocli.usage.width", "auto")

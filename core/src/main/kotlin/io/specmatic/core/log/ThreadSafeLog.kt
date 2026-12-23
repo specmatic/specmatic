@@ -1,5 +1,7 @@
 package io.specmatic.core.log
 
+import java.io.PrintWriter
+
 class ThreadSafeLog(val logger: LogStrategy) : LogStrategy by logger {
     @Synchronized
     override fun log(e: Throwable, msg: String?) {
@@ -34,5 +36,10 @@ class ThreadSafeLog(val logger: LogStrategy) : LogStrategy by logger {
     @Synchronized
     override fun logError(e: Throwable) {
         logger.logError(e)
+    }
+
+    @Synchronized
+    override fun logError(e: Throwable, err: PrintWriter) {
+        logger.logError(e, err)
     }
 }

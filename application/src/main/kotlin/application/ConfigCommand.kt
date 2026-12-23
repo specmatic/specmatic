@@ -53,7 +53,7 @@ class ConfigCommand : Callable<Int> {
     companion object {
         fun commandLine(): CommandLine = commandLine(ServiceLoader.load(ConfigCommandProvider::class.java))
 
-        internal fun commandLine(providers: Iterable<ConfigCommandProvider>): CommandLine = CommandLine(ConfigCommand()).also { configCommand ->
+        internal fun commandLine(providers: Iterable<ConfigCommandProvider>): CommandLine = specmaticCommandLine(ConfigCommand()).also { configCommand ->
             providers
                 .flatMap(ConfigCommandProvider::subcommands)
                 .forEach(configCommand::addSubcommand)
