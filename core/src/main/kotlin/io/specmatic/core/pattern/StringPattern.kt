@@ -115,12 +115,12 @@ data class StringPattern (
 
         minLength?.let { minLen ->
             val exampleString = regExSpec.generateShortestStringOrRandom(minLen)
-            yield(HasValue(ExactValuePattern(StringValue(exampleString)), "is set to the shortest possible string"))
+            yield(HasValue(ExactValuePattern(StringValue(exampleString), mutationProvenance = true), "is set to the shortest possible string"))
         }
 
         maxLength?.let { maxLen ->
             val exampleString = regExSpec.generateLongestStringOrRandom(maxLen)
-            yield(HasValue(ExactValuePattern(StringValue(exampleString)), "is set to the longest possible string"))
+            yield(HasValue(ExactValuePattern(StringValue(exampleString), mutationProvenance = true), "is set to the longest possible string"))
         }
     }
 
