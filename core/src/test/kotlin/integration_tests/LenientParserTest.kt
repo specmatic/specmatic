@@ -135,7 +135,7 @@ class LenientParserTest {
                     assert("paths./test/{id}.get.parameters") {
                         toHaveSeverity(IssueSeverity.ERROR)
                         toContainViolation(OpenApiLintViolations.PATH_PARAMETER_MISSING)
-                        toMatchText("Expected path parameter with name id is missing, defaulting to empty schema")
+                        toMatchText("Expected path parameter with name id is missing\nFallback applied: Accepting any value for this parameter.")
                     }
                 },
                 multiVersionLenientCase(name = "has no schema", *OpenApiVersion.allVersions()) {
@@ -156,7 +156,7 @@ class LenientParserTest {
                     assert("paths./test/{id}.get.parameters[0]") {
                         toHaveSeverity(IssueSeverity.ERROR)
                         toContainViolation(OpenApiLintViolations.INVALID_PARAMETER_DEFINITION)
-                        toMatchText("Parameter has no schema defined, defaulting to empty schema")
+                        toMatchText("Parameter has no schema defined\nFallback applied: Accepting any value for this parameter.")
                     }
                 },
                 multiVersionLenientCase(name = "schema has issue", *OpenApiVersion.allVersions()) {
@@ -236,7 +236,7 @@ class LenientParserTest {
                     assert("paths./test/{id}.get.parameters[0]") {
                         toHaveSeverity(IssueSeverity.ERROR)
                         toContainViolation(OpenApiLintViolations.INVALID_PARAMETER_DEFINITION)
-                        toMatchText("Parameter has no schema defined, defaulting to empty schema")
+                        toMatchText("Parameter has no schema defined\nFallback applied: Accepting any value for this parameter.")
                     }
                 },
                 singleVersionLenientCase(name = "refed out parameter schema has issue", version = OpenApiVersion.OAS30) {
@@ -293,7 +293,7 @@ class LenientParserTest {
                     assert("components.parameters.IdPathParam") {
                         toHaveSeverity(IssueSeverity.ERROR)
                         toContainViolation(OpenApiLintViolations.INVALID_PARAMETER_DEFINITION)
-                        toMatchText("Parameter has no schema defined, defaulting to empty schema")
+                        toMatchText("Parameter has no schema defined\nFallback applied: Accepting any value for this parameter.")
                     }
                 },
                 singleVersionLenientCase(name = "refed out parameter schema has issue", version = OpenApiVersion.OAS31) {
@@ -349,7 +349,7 @@ class LenientParserTest {
                     assert("paths./test.get.parameters[0]") {
                         toHaveSeverity(IssueSeverity.ERROR)
                         toContainViolation(OpenApiLintViolations.INVALID_PARAMETER_DEFINITION)
-                        toMatchText("Parameter has no schema defined, defaulting to empty schema")
+                        toMatchText("Parameter has no schema defined\nFallback applied: Accepting any value for this parameter.")
                     }
                 },
 
@@ -422,7 +422,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.parameters[0].schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
-                        toMatchText("Array Parameter has no items schema defined, defaulting to empty schema")
+                        toMatchText("Array Parameter has no items schema defined\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
                 multiVersionLenientCase(name = "refed out array with no items schema", *OpenApiVersion.allVersions()) {
@@ -449,7 +449,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("components.schemas.IdArray") {
                         toHaveSeverity(IssueSeverity.ERROR)
-                        toMatchText("No items schema defined for array schema defaulting to empty schema")
+                        toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
 
@@ -530,7 +530,7 @@ class LenientParserTest {
                     assert("paths./test.get.parameters[0]") {
                         toHaveSeverity(IssueSeverity.ERROR)
                         toContainViolation(OpenApiLintViolations.INVALID_PARAMETER_DEFINITION)
-                        toMatchText("Parameter has no schema defined, defaulting to empty schema")
+                        toMatchText("Parameter has no schema defined\nFallback applied: Accepting any value for this parameter.")
                     }
                 },
 
@@ -552,7 +552,7 @@ class LenientParserTest {
                     assert("paths./test.get.parameters[0].schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
                         toContainViolation(OpenApiLintViolations.INVALID_PARAMETER_DEFINITION)
-                        toMatchText("Array Parameter has no items schema defined, defaulting to empty schema")
+                        toMatchText("Array Parameter has no items schema defined\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
                 multiVersionLenientCase(name = "refed out array with no items schema", *OpenApiVersion.allVersions()) {
@@ -579,7 +579,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("components.schemas.HeaderIdArray") {
                         toHaveSeverity(IssueSeverity.ERROR)
-                        toMatchText("No items schema defined for array schema defaulting to empty schema")
+                        toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
 
@@ -702,7 +702,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("security[0].missingScheme") {
                         toContainViolation(OpenApiLintViolations.SECURITY_SCHEME_MISSING)
-                        toMatchText("Didn't find Security schema with name missingScheme, ignoring this scheme")
+                        toMatchText("Didn't find Security schema with name missingScheme\nFallback applied: Ignoring security scheme missingScheme.")
                     }
                 },
                 multiVersionLenientCase(name = "missing operation security scheme reference", *OpenApiVersion.allVersions()) {
@@ -861,7 +861,7 @@ class LenientParserTest {
                     }
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.post.requestBody.\$ref") {
-                        toMatchText("Failed to resolve reference to requestBodies RefedOutBody, defaulting to empty requestBody")
+                        toMatchText("Failed to resolve reference to requestBodies RefedOutBody\nFallback applied: Treating the request body as empty.")
                         toContainViolation(OpenApiLintViolations.UNRESOLVED_REFERENCE)
                     }
                 },
@@ -976,7 +976,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.post.requestBody.content.application/json") {
                         toHaveSeverity(IssueSeverity.WARNING)
-                        toMatchText("No schema property defined under mediaType application/json, defaulting to free-form object")
+                        toMatchText("No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema.")
                     }
                 },
 
@@ -996,7 +996,7 @@ class LenientParserTest {
                     }
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.post.requestBody.content.application/x-www-form-urlencoded") {
-                        toMatchText("No schema defined, defaulting to empty schema")
+                        toMatchText("No schema defined\nFallback applied: Accepting any value.")
                     }
                 },
                 multiVersionLenientCase(name = "form-urlencoded schema has issue", *OpenApiVersion.allVersions()) {
@@ -1105,7 +1105,7 @@ class LenientParserTest {
                     }
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.post.requestBody.content.multipart/form-data") {
-                        toMatchText("No schema defined, defaulting to empty schema")
+                        toMatchText("No schema defined\nFallback applied: Accepting any value.")
                     }
                 },
                 multiVersionLenientCase(name = "multipart schema has issue", *OpenApiVersion.allVersions()) {
@@ -1353,7 +1353,7 @@ class LenientParserTest {
                     }
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.get.responses.200.headers.X-Request-Id") {
-                        toMatchText("No schema defined, defaulting to empty schema")
+                        toMatchText("No schema defined\nFallback applied: Accepting any value for this header.")
                     }
                 },
                 multiVersionLenientCase(name = "array with no items schema", *OpenApiVersion.allVersions()) {
@@ -1373,7 +1373,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.get.responses.200.headers.X-Ids.schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
-                        toMatchText("No items schema defined for array schema defaulting to empty schema")
+                        toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
 
@@ -1396,7 +1396,7 @@ class LenientParserTest {
                     }
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("components.headers.HeaderId") {
-                        toMatchText("No schema defined, defaulting to empty schema")
+                        toMatchText("No schema defined\nFallback applied: Accepting any value for this header.")
                     }
                 },
                 multiVersionLenientCase(name = "refed header array no items schema", *OpenApiVersion.allVersions()) {
@@ -1421,7 +1421,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("components.headers.HeaderIdArray.schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
-                        toMatchText("No items schema defined for array schema defaulting to empty schema")
+                        toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
 
@@ -1498,7 +1498,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.foo") {
                         toContainViolation(OpenApiLintViolations.INVALID_OPERATION_STATUS)
-                        toMatchText("Expected status codes to be numbers or default, but \"foo\" was found, defaulting to 'default'")
+                        toMatchText("Expected status codes to be numbers or default, but \"foo\" was found\nFallback applied: Treating this response as the OpenAPI \"default\" status code.")
                     }
                 },
                 multiVersionLenientCase(name = "invalid reference to a response", *OpenApiVersion.allVersions()) {
@@ -1514,7 +1514,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.\$ref") {
                         toContainViolation(OpenApiLintViolations.UNRESOLVED_REFERENCE)
-                        toMatchText("Response reference '#/components/responses/MissingResponse' could not be resolved, defaulting to empty response")
+                        toMatchText("Response reference '#/components/responses/MissingResponse' could not be resolved\nFallback applied: Treating the response as having no body or headers.")
                     }
                 },
                 multiVersionLenientCase(name = "media type has no schema", *OpenApiVersion.allVersions()) {
@@ -1534,7 +1534,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.get.responses.200.content.application/json") {
                         toHaveSeverity(IssueSeverity.WARNING)
-                        toMatchText(" No schema property defined under mediaType application/json, defaulting to free-form object")
+                        toMatchText(" No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema.")
                     }
                 },
                 multiVersionLenientCase(name = "schema has issue", *OpenApiVersion.allVersions()) {
@@ -1654,7 +1654,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 10")
+                        toMatchText("maximum 5 cannot be less than minimum 10\nFallback applied: Using 11 for maximum.")
                     }
                 },
                 multiVersionLenientCase(name = "number schema maximum less than minimum (ref)", *OpenApiVersion.allVersions()) {
@@ -1685,7 +1685,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.BadNumber.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 10")
+                        toMatchText("maximum 5 cannot be less than minimum 10\nFallback applied: Using 11 for maximum.")
                     }
                 },
 
@@ -1714,7 +1714,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 6")
+                        toMatchText("maximum 5 cannot be less than minimum 6\nFallback applied: Using 7 for maximum.")
                     }
                 },
                 singleVersionLenientCase(name = "number schema exclusive bounds collapse (ref)", version = OpenApiVersion.OAS30) {
@@ -1747,7 +1747,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.BadNumber.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 6")
+                        toMatchText("maximum 5 cannot be less than minimum 6\nFallback applied: Using 7 for maximum.")
                     }
                 },
 
@@ -1774,7 +1774,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.exclusiveMaximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("exclusiveMaximum 4 cannot be less than exclusiveMinimum 7")
+                        toMatchText("exclusiveMaximum 4 cannot be less than exclusiveMinimum 7\nFallback applied: Using 8 for exclusiveMaximum.")
                     }
                 },
                 singleVersionLenientCase(name = "number schema exclusive bounds collapse (ref)", version = OpenApiVersion.OAS31) {
@@ -1805,7 +1805,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.BadNumber.exclusiveMaximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("exclusiveMaximum 4 cannot be less than exclusiveMinimum 7")
+                        toMatchText("exclusiveMaximum 4 cannot be less than exclusiveMinimum 7\nFallback applied: Using 8 for exclusiveMaximum.")
                     }
                 },
             ).flatten().stream()
@@ -1836,7 +1836,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.minLength") {
                         toContainViolation(OpenApiLintViolations.INVALID_MIN_LENGTH)
-                        toMatchText("minLength -5 cannot be less than 0")
+                        toMatchText("minLength -5 cannot be less than 0\nFallback applied: Using 0 for minLength.")
                     }
                 },
                 multiVersionLenientCase(name = "ref string minLength negative", *OpenApiVersion.allVersions()) {
@@ -1866,7 +1866,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.NegativeMinLength.minLength") {
                         toContainViolation(OpenApiLintViolations.INVALID_MIN_LENGTH)
-                        toMatchText("minLength -3 cannot be less than 0")
+                        toMatchText("minLength -3 cannot be less than 0\nFallback applied: Using 0 for minLength.")
                     }
                 },
 
@@ -1893,7 +1893,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.maxLength") {
                         toContainViolation(OpenApiLintViolations.INVALID_MAX_LENGTH)
-                        toMatchText("maxLength 5 cannot be less than minLength 10")
+                        toMatchText("maxLength 5 cannot be less than minLength 10\nFallback applied: Ignoring maxLength.")
                     }
                 },
                 multiVersionLenientCase(name = "ref string minLength > maxLength", *OpenApiVersion.allVersions()) {
@@ -1924,7 +1924,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.BadString.maxLength") {
                         toContainViolation(OpenApiLintViolations.INVALID_MAX_LENGTH)
-                        toMatchText("maxLength 5 cannot be less than minLength 10")
+                        toMatchText("maxLength 5 cannot be less than minLength 10\nFallback applied: Ignoring maxLength.")
                     }
                 },
 
@@ -2178,7 +2178,7 @@ class LenientParserTest {
                         toContainText(" Failed to parse enum. One or more enum values were parsed as null")
                     }
                     assert("paths./test.get.responses.200.content.application/json.schema.enum[1]") {
-                        toMatchText("Enum values cannot contain null if the enum is not nullable, ignoring null value")
+                        toMatchText("Enum values cannot contain null if the enum is not nullable\nFallback applied: Removing null from allowed enum values.")
                     }
                 },
                 singleVersionLenientCase(name = "value does not match declared schema type", OpenApiVersion.OAS31) {
@@ -2202,7 +2202,7 @@ class LenientParserTest {
                     }
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.get.responses.200.content.application/json.schema.enum[1]") {
-                        toContainText("Enum value \"two\" does not match the declared enum schema, ignoring this value")
+                        toContainText("Enum value \"two\" does not match the declared enum schema")
                     }
                 },
 
@@ -2265,7 +2265,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.properties.age.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 10")
+                        toMatchText("maximum 5 cannot be less than minimum 10\nFallback applied: Using 11 for maximum.")
                     }
                 },
                 multiVersionLenientCase(name = "property schema has invalid bounds (ref)", *OpenApiVersion.allVersions()) {
@@ -2329,7 +2329,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.BadNumber.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 10")
+                        toMatchText("maximum 5 cannot be less than minimum 10\nFallback applied: Using 11 for maximum.")
                     }
                 },
                 multiVersionLenientCase(name = "required property missing from properties", *OpenApiVersion.allVersions()) {
@@ -2355,7 +2355,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.get.responses.200.content.application/json.schema.required") {
                         toHaveSeverity(IssueSeverity.WARNING)
-                        toContainText("Required property \"id\" is not defined in properties, ignoring this requirement")
+                        toContainText("Required property \"id\" is not defined in properties")
                     }
                 },
                 multiVersionLenientCase(name = "additionalProperties schema has invalid bounds (inline)", *OpenApiVersion.allVersions()) {
@@ -2442,7 +2442,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.BadNumber.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 10")
+                        toMatchText("maximum 5 cannot be less than minimum 10\nFallback applied: Using 11 for maximum.")
                     }
                 }
             ).flatten().stream()
@@ -2472,7 +2472,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
                     assert("paths./test.get.responses.200.content.application/json.schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
-                        toContainText("No items schema defined for array schema defaulting to empty schema")
+                        toContainText("No items schema defined for array schema")
                     }
                 },
                 multiVersionLenientCase(name = "array schema ref with invalid items", *OpenApiVersion.allVersions()) {
@@ -2526,7 +2526,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.items.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 10")
+                        toMatchText("maximum 5 cannot be less than minimum 10\nFallback applied: Using 11 for maximum.")
                     }
                 },
                 multiVersionLenientCase(name = "array items schema has invalid bounds (ref)", *OpenApiVersion.allVersions()) {
@@ -2623,7 +2623,7 @@ class LenientParserTest {
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.allOf[0].properties.value.maximum") {
                         toContainViolation(OpenApiLintViolations.INVALID_NUMERIC_BOUNDS)
-                        toMatchText("maximum 5 cannot be less than minimum 10")
+                        toMatchText("maximum 5 cannot be less than minimum 10\nFallback applied: Using 11 for maximum.")
                     }
                 },
                 multiVersionLenientCase(name = "ref element schema has invalid bounds", *OpenApiVersion.allVersions()) {

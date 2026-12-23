@@ -9,7 +9,7 @@ interface DiagnosticMessage<T> {
 }
 
 interface DiagnosticFallback<T> {
-    fun orUse(fallback: () -> T): DiagnosticReady<T>
+    fun orUse(fallbackHint: String, fallback: () -> T): DiagnosticReady<T>
 }
 
 interface DiagnosticReady<T> {
@@ -40,8 +40,8 @@ private class DiagnosticFallbackBuilder<T>(
     private val message: () -> String,
     private val ruleViolation: () -> RuleViolation? = { null },
 ) : DiagnosticFallback<T> {
-    override fun orUse(fallback: () -> T): DiagnosticReady<T> {
-        return DiagnosticReadyBuilder(ctx, name, value, isValid, message, fallback, ruleViolation)
+    override fun orUse(fallbackHint: String, fallback: () -> T): DiagnosticReady<T> {
+        return DiagnosticReadyBuilder(ctx, name, value, isValid, message, fallbackHint, fallback, ruleViolation)
     }
 }
 
@@ -51,6 +51,7 @@ private class DiagnosticReadyBuilder<T>(
     private val value: T?,
     private val isValid: Boolean,
     private val message: () -> String,
+    private val fallbackHint: String,
     private val fallback: () -> T,
     private val ruleViolation: () -> RuleViolation? = { null },
 ) : DiagnosticReady<T> {
@@ -58,7 +59,7 @@ private class DiagnosticReadyBuilder<T>(
         if (value != null && isValid) return value
         val targetPath = name?.let(ctx::buildPath) ?: ctx.pathOrRoot
         val failure = Result.Failure(message = message(), breadCrumb = targetPath, isPartial = isWarning, ruleViolation = ruleViolation())
-        ctx.recordEntry(failure)
+        ctx.recordEntry(failure, fallbackHint)
         return fallback()
     }
 }

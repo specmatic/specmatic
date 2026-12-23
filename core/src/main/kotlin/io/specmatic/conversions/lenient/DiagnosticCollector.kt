@@ -1,22 +1,28 @@
 package io.specmatic.conversions.lenient
 
+import io.specmatic.conversions.diagnostics.SpecificationDiagnosticEntry
+import io.specmatic.conversions.diagnostics.SpecificationDiagnostics
 import io.specmatic.core.Result
 
 class DiagnosticCollector {
-    private val entries = mutableListOf<Result.Failure>()
+    private val entries = mutableListOf<SpecificationDiagnosticEntry>()
 
-    fun record(entry: Result.Failure) {
-        entries.add(entry)
+    fun record(entry: Result.Failure, fallbackHint: String? = null) {
+        entries.add(SpecificationDiagnosticEntry(entry, fallbackHint))
     }
 
-    fun toResult(): Result {
-        return if (entries.isEmpty())
-            Result.Success()
-        else
-            Result.fromFailures(entries.distinctBy { it.reportString() })
+    fun toDiagnostics(): SpecificationDiagnostics {
+        val uniqueEntries = entries.distinctBy {
+            it.failure.reportString() to it.fallbackHint?.trim()?.takeIf(String::isNotEmpty)
+        }
+        return SpecificationDiagnostics(uniqueEntries)
     }
 
-    fun addEntries(entries: List<Result.Failure>) { this.entries.addAll(entries) }
+    fun toResult(): Result = toDiagnostics().toResult()
 
-    fun getEntries(): List<Result.Failure> = entries
+    fun addEntries(entries: List<SpecificationDiagnosticEntry>) {
+        this.entries.addAll(entries)
+    }
+
+    fun getEntries(): List<SpecificationDiagnosticEntry> = entries
 }

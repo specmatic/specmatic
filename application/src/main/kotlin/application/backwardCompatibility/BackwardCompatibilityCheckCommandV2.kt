@@ -133,9 +133,9 @@ class BackwardCompatibilityCheckCommandV2(options: BackwardCompatibilityCheckOpt
         )
 
         parseLogger.disableInfoLogging()
-        val (feature, diagnostics) = specification.toFeatureLenient()
+        val (feature, diagnostics) = specification.toFeatureWithDiagnostics()
         SpecificationDiagnosticHandler.handle(diagnostics, lenientMode = true, logger = parseLogger)
-        return feature to diagnostics
+        return feature to diagnostics.toResultWithFallbackHints()
     }
 
     private fun Feature.withRepositoryRelativeSpecificationPath(path: String): Feature {

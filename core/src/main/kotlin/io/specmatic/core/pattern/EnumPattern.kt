@@ -182,9 +182,12 @@ data class EnumPattern(override val pattern: AnyPattern, val nullable: Boolean) 
                     }
                 }
             ).message {
-                if (isNullable) "Enum values must contain null if the enum is marked nullable, adding null value"
-                else "Enum values cannot contain null if the enum is not nullable, ignoring null value"
-            }.orUse {
+                if (isNullable) "Enum values must contain null if the enum is marked nullable"
+                else "Enum values cannot contain null if the enum is not nullable"
+            }.orUse(
+                if (isNullable) "Allowing null as a valid enum value."
+                else "Removing null from allowed enum values."
+            ) {
                 Pair(if (isNullable) distinctValues.plus(NullValue) else distinctValues.filterNot { it is NullValue }, isNullable)
             }.build()
         }
@@ -193,17 +196,13 @@ data class EnumPattern(override val pattern: AnyPattern, val nullable: Boolean) 
             if (isMultiType || values.none { it !is NullValue }) return values to true
             val validValues = values.withIndex().mapNotNull { (index, value) ->
                 if (value is NullValue) return@mapNotNull value
-                val indexContext = collectorContext.at("enum").at(index)
-                indexContext.check<Value?>(value = value, isValid = { pattern.matches(it, Resolver()).isSuccess() })
-                    .message {
-                        val successFullParse = runCatching { pattern.parse(value.toUnformattedString(), Resolver()) }.isSuccess
-                        val defaultSuffix = if (successFullParse) "Converted to expected type" else "ignoring this value"
-                        "Enum value ${value.displayableValue()} does not match the declared enum schema, $defaultSuffix"
-                    }
-                    .orUse {
-                        runCatching { pattern.parse(value.toUnformattedString(), Resolver()) }.getOrNull()
-                    }
-                    .build()
+                if (pattern.matches(value, Resolver()).isSuccess()) return@mapNotNull value
+                val parsedValue = runCatching { pattern.parse(value.toUnformattedString(), Resolver()) }.getOrNull()
+                collectorContext.at("enum").at(index).record(
+                    message = "Enum value ${value.displayableValue()} does not match the declared enum schema",
+                    fallbackHint = if (parsedValue != null) "Converting ${value.displayableValue()} to ${parsedValue.displayableValue()}." else "Ignoring this enum value."
+                )
+                parsedValue
             }
 
             return when {

@@ -38,7 +38,8 @@ class OpenApiSpecificationValidationWarnings {
 
         assertThat(stdout).containsIgnoringWhitespaces("""
         >> paths./test.get.responses.200.content.application/json
-        No schema property defined under mediaType application/json, defaulting to free-form object
+        No schema property defined under mediaType application/json
+        Fallback applied: Using a free-form object schema.
         """.trimIndent())
     }
 
@@ -70,7 +71,8 @@ class OpenApiSpecificationValidationWarnings {
 
         assertThat(output).containsIgnoringWhitespaces("""
         >> paths./api/nocontent.post.requestBody.content.application/json
-        No schema property defined under mediaType application/json, defaulting to free-form object
+        No schema property defined under mediaType application/json
+        Fallback applied: Using a free-form object schema.
         """.trimIndent())
     }
 
@@ -109,7 +111,8 @@ class OpenApiSpecificationValidationWarnings {
 
         assertThat(output).containsIgnoringWhitespaces("""
         >> paths./api/nocontent.post.responses.200.content.text/plain
-        No schema property defined under mediaType text/plain, defaulting to string
+        No schema property defined under mediaType text/plain
+        Fallback applied: Using a string schema.
         """.trimIndent())
     }
 
@@ -238,13 +241,13 @@ class OpenApiSpecificationValidationWarnings {
         ${
             toViolationReportString(
                 breadCrumb = "paths./users.post.responses.200.content.application/json",
-                details = "No schema property defined under mediaType application/json, defaulting to free-form object"
+                details = "No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema."
             )
         }
         ${
             toViolationReportString(
                 breadCrumb = "paths./users.post.requestBody.content.application/json.schema",
-                details = "Schema has both \$ref (#/components/schemas/User) and a type object defined, ignoring other properties",
+                details = "Schema has both \$ref (#/components/schemas/User) and a type object defined\nFallback applied: Using the referenced schema and ignoring sibling properties including \"type\".",
                 OpenApiLintViolations.REF_HAS_SIBLINGS
             )
         }

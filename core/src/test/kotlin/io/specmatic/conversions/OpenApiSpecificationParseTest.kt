@@ -1941,12 +1941,12 @@ class OpenApiSpecificationParseTest {
             Please check the enum schema and entries or mark then schema as nullable if this was intentional
 
             >> components.schemas.EnumPattern.enum[1]
-            Enum values cannot contain null if the enum is not nullable, ignoring null value
+            Enum values cannot contain null if the enum is not nullable
             """.trimIndent())
         } else {
             assertThat(exception.report()).isEqualToIgnoringWhitespace("""
             >> components.schemas.EnumPattern.enum[1]
-            Enum value "ABC" does not match the declared enum schema, ignoring this value
+            Enum value "ABC" does not match the declared enum schema
             """.trimIndent())
         }
     }

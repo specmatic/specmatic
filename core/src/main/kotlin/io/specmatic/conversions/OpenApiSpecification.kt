@@ -653,8 +653,8 @@ class OpenApiSpecification(
     }
 
     fun toFeature(): Feature {
-        val (feature, result) = toFeatureLenient()
-        SpecificationDiagnosticHandler.handle(result, lenientMode, logger)
+        val (feature, diagnostics) = toFeatureWithDiagnostics()
+        SpecificationDiagnosticHandler.handle(diagnostics, lenientMode, logger)
         return feature
     }
 
@@ -664,6 +664,11 @@ class OpenApiSpecification(
      * when recovery changes it to produce a usable pattern.
      */
     fun toFeatureLenient(): Pair<Feature, Result> {
+        val (feature, diagnostics) = toFeatureWithDiagnostics()
+        return Pair(feature, diagnostics.toResultWithFallbackHints())
+    }
+
+    fun toFeatureWithDiagnostics(): Pair<Feature, io.specmatic.conversions.diagnostics.SpecificationDiagnostics> {
         val rootContext = CollectorContext().combineImmutable(parseCollectorContext)
         val name = File(openApiFilePath).name
 
@@ -691,13 +696,13 @@ class OpenApiSpecification(
             externalReferenceFiles = externalReferenceFiles,
         )
 
-        return Pair(feature, rootContext.toCollector().toResult())
+        return Pair(feature, rootContext.toCollector().toDiagnostics())
     }
 
     fun parseUnreferencedSchemas(): Map<String, Pattern> {
         val context = CollectorContext()
         val patterns = parseUnreferencedSchemas(context)
-        SpecificationDiagnosticHandler.handle(context.toCollector().toResult(), lenientMode, logger)
+        SpecificationDiagnosticHandler.handle(context.toCollector().toDiagnostics(), lenientMode, logger)
         return patterns
     }
 
@@ -722,7 +727,7 @@ class OpenApiSpecification(
     override fun toScenarioInfos(): Pair<List<ScenarioInfo>, List<NamedStub>> {
         val rootContext = CollectorContext()
         val scenarioInfos = toScenarioInfos(rootContext)
-        SpecificationDiagnosticHandler.handle(rootContext.toCollector().toResult(), lenientMode, logger)
+        SpecificationDiagnosticHandler.handle(rootContext.toCollector().toDiagnostics(), lenientMode, logger)
         return scenarioInfos
     }
 
@@ -1670,8 +1675,8 @@ class OpenApiSpecification(
             val headersMap = openAPIHeadersToSpecmatic(resolvedResponse, responseContext)
             val finalizedStatus = statusContext.check<String>(value = status, isValid = { isNumber(status) || status == "default" })
                 .violation { OpenApiLintViolations.INVALID_OPERATION_STATUS }
-                .message { "Expected status codes to be numbers or default, but \"$status\" was found, defaulting to 'default'" }
-                .orUse { "default" }
+                .message { "Expected status codes to be numbers or default, but \"$status\" was found" }
+                .orUse("Treating this response as the OpenAPI \"default\" status code.") { "default" }
                 .build()
 
             val responseHeaderPointers = buildResponseHeaderPointers(resolvedResponse, responseBasePointer)
@@ -1704,7 +1709,12 @@ class OpenApiSpecification(
             logger.debug("Processing response header $headerName")
             val parameterInternalName = toSpecmaticParamName(header.required != true, headerName)
             val (resolvedHeader, context) = resolveResponseHeader(header, headersContext.at(headerName))
-            val headerToProcess = context.requirePojo(message = { "No schema defined, defaulting to empty schema" }, extract = { resolvedHeader.schema }, createDefault = { Schema<Any>() })
+            val headerToProcess = context.requirePojo(
+                message = { "No schema defined" },
+                fallbackHint = "Accepting any value for this header.",
+                extract = { resolvedHeader.schema },
+                createDefault = { Schema<Any>() }
+            )
             parameterInternalName to Pair(
                 first = toSpecmaticPattern(schema = headerToProcess, typeStack = emptyList(), collectorContext = context.at("schema")),
                 second = context
@@ -1726,7 +1736,8 @@ class OpenApiSpecification(
         val hasReusableHeader = parsedOpenApi.components?.headers?.contains(headerComponentName) == true
         return Pair(
             first = collectorContext.at($$"$ref").requirePojo(
-                message = { "Header reference '${header.`$ref`}' could not be resolved, defaulting to empty schema" },
+                message = { "Header reference '${header.`$ref`}' could not be resolved" },
+                fallbackHint = "Accepting any value for this header.",
                 extract = { parsedOpenApi.components?.headers?.get(headerComponentName) },
                 ruleViolation = { OpenApiLintViolations.UNRESOLVED_REFERENCE },
                 createDefault = { Header().apply { schema = Schema<Any>(); required = false } },
@@ -1745,7 +1756,8 @@ class OpenApiSpecification(
         val hasReusableResponse = parsedOpenApi.components?.responses?.contains(responseComponentName) == true
         return Pair(
             first = collectorContext.at($$"$ref").requirePojo(
-                message = { "Response reference '${response.`$ref`}' could not be resolved, defaulting to empty response" },
+                message = { "Response reference '${response.`$ref`}' could not be resolved" },
+                fallbackHint = "Treating the response as having no body or headers.",
                 extract = { parsedOpenApi.components?.responses?.get(responseComponentName) },
                 ruleViolation = { OpenApiLintViolations.UNRESOLVED_REFERENCE },
                 createDefault = { ApiResponse() }
@@ -1900,8 +1912,8 @@ class OpenApiSpecification(
         fun getSecurityScheme(name: String, requiredScopes: List<String>, collectorContext: CollectorContext): OpenAPISecurityScheme? {
             return collectorContext.checkOptional<OpenAPISecurityScheme?>(name = name, value = securitySchemeComponents[name], isValid = { it != null })
                 .violation { OpenApiLintViolations.SECURITY_SCHEME_MISSING }
-                .message { "Didn't find Security schema with name $name, ignoring this scheme" }
-                .orUse { null }
+                .message { "Didn't find Security schema with name $name" }
+                .orUse("Ignoring security scheme $name.") { null }
                 .build()
                 ?.withRequiredScopes(requiredScopes)
         }
@@ -2892,7 +2904,8 @@ class OpenApiSpecification(
 
         val resolvedSchema = collectorContext.requirePojo(
             isWarning = true,
-            message = { "No schema property defined under mediaType $contentType, defaulting to ${defaultSchemaDecision.second}" },
+            message = { "No schema property defined under mediaType $contentType" },
+            fallbackHint = "Using a ${defaultSchemaDecision.second} schema.",
             extract = { mediaType.schema },
             createDefault = { defaultSchemaDecision.first }
         )
@@ -2963,17 +2976,12 @@ class OpenApiSpecification(
             if (discriminator.propertyName != selectedDiscriminator.propertyName ||
                 discriminator.mapping.orEmpty() != selectedDiscriminator.mapping.orEmpty()
             ) {
-                val message = buildString {
-                    append(
-                        """Conflicting discriminator declarations: ${declaration.context.pathOrRoot} uses property ${discriminator.propertyName} ${discriminator.mappingsDescription()}, while ${selectedDiscriminatorDeclaration.context.pathOrRoot} uses property ${selectedDiscriminator.propertyName} ${selectedDiscriminator.mappingsDescription()}."""
-                    )
-                    if (lenientMode) {
-                        append(" In lenient mode, using declaration at ${selectedDiscriminatorDeclaration.context.pathOrRoot} because $selectionReason.")
-                    }
-                }
+                val message =
+                    """Conflicting discriminator declarations: ${declaration.context.pathOrRoot} uses property ${discriminator.propertyName} ${discriminator.mappingsDescription()}, while ${selectedDiscriminatorDeclaration.context.pathOrRoot} uses property ${selectedDiscriminator.propertyName} ${selectedDiscriminator.mappingsDescription()}."""
                 declaration.context.at("discriminator").record(
                     ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
-                    message = message
+                    message = message,
+                    fallbackHint = "Using declaration at ${selectedDiscriminatorDeclaration.context.pathOrRoot} because $selectionReason."
                 )
             }
         }
@@ -3083,7 +3091,8 @@ class OpenApiSpecification(
         }
 
         val schemaToProcess = collectorContext.requirePojo(
-            message = { "No schema defined, defaulting to empty schema" },
+            message = { "No schema defined" },
+            fallbackHint = "Accepting any value.",
             extract = { schema },
             createDefault = { Schema<Any>() }
         )
@@ -3337,7 +3346,8 @@ class OpenApiSpecification(
 
     private fun resolveSchemaIfRef(schema: Schema<*>?, patternName: String? = null, collectorContext: CollectorContext): ResolvedRef {
         val schemaToProcess = collectorContext.requirePojo(
-            message = { "No schema defined, defaulting to empty schema" },
+            message = { "No schema defined" },
+            fallbackHint = "Accepting any value.",
             extract = { schema },
             createDefault = { Schema<Any>() }
         )
@@ -3348,7 +3358,8 @@ class OpenApiSpecification(
 
     internal fun resolveSchemaIfRefElseAtSchema(schema: Schema<*>, collectorContext: CollectorContext): Pair<Schema<*>, CollectorContext> {
         val schemaToProcess = collectorContext.requirePojo(
-            message = { "No schema defined, defaulting to empty schema" },
+            message = { "No schema defined" },
+            fallbackHint = "Accepting any value.",
             extract = { schema },
             createDefault = { Schema<Any>() }
         )
@@ -3545,17 +3556,12 @@ class OpenApiSpecification(
             }
             if (rootLevelDiscriminatorDeclaration.discriminator.mapping.isNullOrEmpty() && explicitBranchDeclarations.isNotEmpty()) {
                 explicitBranchDeclarations.forEach { declaration ->
-                    val message = buildString {
-                        append(
-                            """Conflicting discriminator declarations: enclosing declaration at ${collectorContext.pathOrRoot} uses implicit values for property ${rootLevelDiscriminatorDeclaration.discriminator.propertyName}, while branch declaration at ${declaration.context.pathOrRoot} uses explicit mappings ${declaration.discriminator.mapping} for property ${declaration.discriminator.propertyName}."""
-                        )
-                        if (lenientMode) {
-                            append(" In lenient mode, retaining the enclosing declaration for now; explicit branch mappings are not applied.")
-                        }
-                    }
+                    val message =
+                        """Conflicting discriminator declarations: enclosing declaration at ${collectorContext.pathOrRoot} uses implicit values for property ${rootLevelDiscriminatorDeclaration.discriminator.propertyName}, while branch declaration at ${declaration.context.pathOrRoot} uses explicit mappings ${declaration.discriminator.mapping} for property ${declaration.discriminator.propertyName}."""
                     declaration.context.at("discriminator").record(
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
-                        message = message
+                        message = message,
+                        fallbackHint = "Using the parent discriminator declaration and ignoring the explicit branch mappings."
                     )
                 }
                 return@forEachIndexed
@@ -3590,14 +3596,11 @@ class OpenApiSpecification(
 
             objectPatterns.filter { it.typeAlias == "($componentName)" }.forEach patternLoop@ { pattern ->
                 if (propertyName !in pattern.pattern && "$propertyName?" !in pattern.pattern) {
-                    val message = buildString {
-                        append("""Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value".""")
-                        if (lenientMode) {
-                            append(" In lenient mode, keeping the schema unchanged.")
-                        }
-                    }
+                    val message =
+                        """Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value"."""
                     collectorContext.at("discriminator").at("mapping").at(value).record(
-                        message = message
+                        message = message,
+                        fallbackHint = "Leaving schema \"$componentName\" without the \"$propertyName\" discriminator constraint."
                     )
                     isValid = false
                     return@patternLoop
@@ -3654,6 +3657,7 @@ class OpenApiSpecification(
             val componentName = extractComponentName(refPath, collectorContext)
             collectorContext.at("discriminator").at("mapping").at(discriminatorValue).requirePojo<Schema<*>?>(
                 message = { "Failed to resolve reference to discriminator mapping $discriminatorValue" },
+                fallbackHint = "Ignoring this discriminator mapping.",
                 extract = { schemas[componentName] },
                 createDefault = { null },
                 ruleViolation = { OpenApiLintViolations.UNRESOLVED_REFERENCE }
@@ -3681,7 +3685,8 @@ class OpenApiSpecification(
 
         collectorContext.checkPojo(
             value = schema,
-            message = { $$"Schema has both $ref ($${schema.`$ref`}) and a type $${schema.type} defined, ignoring other properties" },
+            message = { $$"Schema has both $ref ($${schema.`$ref`}) and a type $${schema.type} defined" },
+            fallbackHint = "Using the referenced schema and ignoring sibling properties including \"type\".",
             isValid = { parsedOpenApi.specVersion == SpecVersion.V31 || it.type == null },
             createDefault = { it },
             ruleViolation = { OpenApiLintViolations.REF_HAS_SIBLINGS },
@@ -4078,8 +4083,8 @@ class OpenApiSpecification(
         val propertiesContext = collectorContext.at("properties")
         val fixedRequiredFields = requiredFields.map { field ->
             collectorContext.at("required").check<String?>(value = field, isValid = { requiredFieldPropertyNames.contains(field) })
-            .message { "Required property \"$field\" is not defined in properties, ignoring this requirement" }
-            .orUse { null }
+            .message { "Required property \"$field\" is not defined in properties" }
+            .orUse("Ignoring the missing \"$field\" requirement.") { null }
             .build(isWarning = true)
         }
 
@@ -4103,15 +4108,12 @@ class OpenApiSpecification(
                 if (matchResult.isSuccess())
                     return@map propertyName to discriminatorPattern
                 else if (discriminatorDetails.hasValueForKey(propertyName)) {
-                    val message = buildString {
-                        append("""Discriminator value ${discriminatorValue.displayableValue()} violates the schema for property "$propertyName": ${matchResult.reportString()}.""")
-                        if (lenientMode) {
-                            append(" In lenient mode, keeping the original property pattern.")
-                        }
-                    }
+                    val message =
+                        """Discriminator value ${discriminatorValue.displayableValue()} violates the schema for property "$propertyName": ${matchResult.reportString()}."""
                     propertyContext.record(
                         ruleViolation = OpenApiLintViolations.CONFLICTING_DISCRIMINATOR_MAPPING,
-                        message = message
+                        message = message,
+                        fallbackHint = "Keeping the declared schema for property \"$propertyName\" instead of forcing discriminator value ${discriminatorValue.displayableValue()}."
                     )
                 }
             }
@@ -4156,7 +4158,8 @@ class OpenApiSpecification(
         val components = parsedOpenApi.components ?: Components()
         val schemas = components.schemas.orEmpty()
         return componentName to collectorContext.at($$"$ref").requirePojo(
-            message = { "Failed to resolve reference to schema $componentName, defaulting to any schema" },
+            message = { "Failed to resolve reference to schema $componentName" },
+            fallbackHint = "Accepting any value.",
             extract = { schemas[componentName] },
             createDefault = { Schema<Any>().also { it.properties = emptyMap() } },
             ruleViolation = { OpenApiLintViolations.UNRESOLVED_REFERENCE }
@@ -4168,7 +4171,8 @@ class OpenApiSpecification(
         val hasRefedOutBody = parsedOpenApi.components?.requestBodies?.contains(componentName) == true
         return Pair(
             first = collectorContext.at($$"$ref").requirePojo(
-                message = { "Failed to resolve reference to requestBodies $componentName, defaulting to empty requestBody" },
+                message = { "Failed to resolve reference to requestBodies $componentName" },
+                fallbackHint = "Treating the request body as empty.",
                 ruleViolation = { OpenApiLintViolations.UNRESOLVED_REFERENCE },
                 extract = { parsedOpenApi.components?.requestBodies?.get(componentName) },
                 createDefault = { RequestBody() }
@@ -4393,7 +4397,8 @@ class OpenApiSpecification(
             val itemsSchema = resolvedSchemaContext.requirePojo(
                 extract = { resolvedSchema.items },
                 createDefault = { Schema<Any>() },
-                message = { "No items schema defined for array schema defaulting to empty schema" }
+                message = { "No items schema defined for array schema" },
+                fallbackHint = "Treating array items as accepting any value."
             )
             QueryParameterArrayPattern(
                 listOf(toSpecmaticPattern(schema = itemsSchema, typeStack = emptyList(), collectorContext = resolvedSchemaContext.at("items"))),
@@ -4442,7 +4447,8 @@ class OpenApiSpecification(
             val pathParamContext = resolvedPathParameter?.collectorContext ?: parameterContext
 
             val parameter = pathParamContext.requirePojo(
-                message = { "Expected path parameter with name $paramName is missing, defaulting to empty schema" },
+                message = { "Expected path parameter with name $paramName is missing" },
+                fallbackHint = "Accepting any value for this parameter.",
                 extract = { resolvedPathParameter?.parameter },
                 ruleViolation = { OpenApiLintViolations.PATH_PARAMETER_MISSING },
                 createDefault = {
@@ -4525,7 +4531,8 @@ class OpenApiSpecification(
                 toXMLPattern(this, typeStack = typeStack, collectorContext = collectorContext)
             } else {
                 val itemsSchema = collectorContext.requirePojo(
-                    message = { "No items schema defined for array schema defaulting to empty schema" },
+                    message = { "No items schema defined for array schema" },
+                    fallbackHint = "Treating array items as accepting any value.",
                     extract = { this.items },
                     createDefault = { Schema<Any>() }
                 )
@@ -4560,8 +4567,8 @@ class OpenApiSpecification(
         return collectorContext
             .check(AnythingPattern, isValid = { declaredTypes.isEmpty() })
             .violation { OpenApiLintViolations.SCHEMA_UNCLEAR }
-            .message { "Schema is unclear, defaulting to any schema" }
-            .orUse { AnythingPattern }
+            .message { "Schema is unclear" }
+            .orUse("Accepting any value.") { AnythingPattern }
             .build(isWarning = true)
     }
 
@@ -4634,7 +4641,8 @@ class OpenApiSpecification(
         val hasReusableParameter = parsedOpenApi.components?.parameters?.contains(parameterComponentName) == true
 
         val resolvedParameter = collectorContext.at($$"$ref").requirePojo(
-            message = { "Parameter reference '${parameter.`$ref`}' could not be resolved, keeping unresolved parameter definition" },
+            message = { "Parameter reference '${parameter.`$ref`}' could not be resolved" },
+            fallbackHint = "Keeping the parameter as declared without resolving its ${'$'}ref.",
             extract = { parsedOpenApi.components?.parameters?.get(parameterComponentName) },
             ruleViolation = { OpenApiLintViolations.UNRESOLVED_REFERENCE },
             createDefault = { parameter }
@@ -4658,40 +4666,55 @@ class OpenApiSpecification(
 
             val validNameParam = resolvedParameterContext.check<T?>(resolvedParameter) { it?.name != null }
                 .violation { OpenApiLintViolations.INVALID_PARAMETER_DEFINITION }
-                .message { "Parameter has no name defined, ignoring this parameter" }
-                .orUse { null }
+                .message { "Parameter has no name defined" }
+                .orUse("Ignoring this parameter.") { null }
                 .build() ?: return@mapIndexedNotNull null
 
             val schemaEnsuredParameter = resolvedParameterContext.check(value = validNameParam) { it.schema != null }
                 .violation { OpenApiLintViolations.INVALID_PARAMETER_DEFINITION }
-                .message { "Parameter has no schema defined, defaulting to empty schema" }
-                .orUse { validNameParam.apply { schema = Schema<Any>() } }
+                .message { "Parameter has no schema defined" }
+                .orUse("Accepting any value for this parameter.") { validNameParam.apply { schema = Schema<Any>() } }
                 .build()
 
             val itemsSchemaEnsuredParameter = resolvedParameterContext.at("schema").check(value = schemaEnsuredParameter) { !it.schema.isSchema("array") || it.schema.items != null }
                 .violation { OpenApiLintViolations.INVALID_PARAMETER_DEFINITION }
-                .message { "Array Parameter has no items schema defined, defaulting to empty schema" }
-                .orUse { schemaEnsuredParameter.apply { schema.apply { items = Schema<Any>() } } }
+                .message { "Array Parameter has no items schema defined" }
+                .orUse("Treating array items as accepting any value.") { schemaEnsuredParameter.apply { schema.apply { items = Schema<Any>() } } }
                 .build()
 
             ParameterWithContext(itemsSchemaEnsuredParameter, resolvedParameterContext)
         }
     }
 
-    private fun <T> CollectorContext.requirePojo(extract: () -> T?, createDefault: () -> T, message: () -> String, ruleViolation: () -> RuleViolation? = { null }, isWarning: Boolean = false): T {
+    private fun <T> CollectorContext.requirePojo(
+        extract: () -> T?,
+        createDefault: () -> T,
+        message: () -> String,
+        fallbackHint: String,
+        ruleViolation: () -> RuleViolation? = { null },
+        isWarning: Boolean = false
+    ): T {
         val parameter = this.safely(fallback = { null }) { extract() }
         return this.checkOptional(value = parameter, isValid = { parameter != null })
             .violation(ruleViolation)
             .message(message)
-            .orUse { createDefault() }
+            .orUse(fallbackHint) { createDefault() }
             .build(isWarning)
     }
 
-    private fun <T> CollectorContext.checkPojo(value: T, isValid: (T) -> Boolean, createDefault: (T) -> T, message: () -> String, ruleViolation: () -> RuleViolation? = { null }, isWarning: Boolean = false): T {
+    private fun <T> CollectorContext.checkPojo(
+        value: T,
+        isValid: (T) -> Boolean,
+        createDefault: (T) -> T,
+        message: () -> String,
+        fallbackHint: String,
+        ruleViolation: () -> RuleViolation? = { null },
+        isWarning: Boolean = false
+    ): T {
         return this.check(value = value, isValid = { isValid(it) })
             .violation(ruleViolation)
             .message(message)
-            .orUse { createDefault(value) }
+            .orUse(fallbackHint) { createDefault(value) }
             .build(isWarning)
     }
 }

@@ -227,6 +227,19 @@ sealed class Result {
         override fun breadCrumb(breadCrumb: String, sourceLocation: SourceLocation?): Failure =
             Failure(cause = this, breadCrumb = breadCrumb, isPartial = isPartial, scenario = scenario, contractPath = contractPath)
                 .copy(sourceLocation = sourceLocation)
+
+        fun withAppendedMessage(note: String): Failure {
+            val firstCause = causes.firstOrNull() ?: return copy(causes = listOf(FailureCause(note)))
+            val nestedCause = firstCause.cause
+            val updatedFirst = if (firstCause.message.isEmpty() && nestedCause != null) {
+                firstCause.copy(cause = nestedCause.withAppendedMessage(note))
+            } else {
+                val updatedMessage = if (firstCause.message.isEmpty()) note else "${firstCause.message}\n$note"
+                firstCause.copy(message = updatedMessage)
+            }
+            return copy(causes = listOf(updatedFirst) + causes.drop(1))
+        }
+
         override fun failureReason(failureReason: FailureReason?): Result {
             return this.copy(failureReason = failureReason)
         }
