@@ -967,7 +967,6 @@ data class HttpRequestPattern(
                                     val schemeInRow = securitySchemes.find { it.isInRow(row) }
 
                                     if (schemeInRow != null) {
-                                        // TODO: Distinguish intentional credential omission in examples from omitted credentials that Specmatic is expected to inject.
                                         listOf(schemeInRow.addTo(newRequestPattern, row)).asSequence()
                                     } else {
                                         securitySchemes.asSequence().map {

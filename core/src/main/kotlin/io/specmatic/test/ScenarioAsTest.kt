@@ -162,9 +162,6 @@ data class ScenarioAsTest(
         return this.copy(requestValidator = validator)
     }
 
-    // TODO: Revisit request revalidation (PR #2808, ADR 0003)
-    // Generation and workflow updates can introduce invalid values even without an interceptor
-    // Reconsider Blanket 4xx leniency, since not all 4xx responses imply invalid requests
     private fun updateRequestAndValidate(httpRequest: HttpRequest, substitution: Substitution): ReturnValue<HttpRequest> {
         val workflowUpdatedRequest = workflow.updateRequest(httpRequest, originalScenario)
         val interceptor = interceptor ?: return HasValue(workflowUpdatedRequest)
