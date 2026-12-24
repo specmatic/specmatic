@@ -1,5 +1,7 @@
 package io.specmatic.core.log
 
+import java.io.PrintWriter
+
 interface LogStrategy : UsesIndentation, UsesBoundary {
     val printer: CompositePrinter
     var infoLoggingEnabled: Boolean
@@ -11,6 +13,11 @@ interface LogStrategy : UsesIndentation, UsesBoundary {
     fun log(msg: String)
     fun log(msg: LogMessage)
     fun logError(e: Throwable)
+    fun logError(e: Throwable, err: PrintWriter) {
+        val logMessage = ofTheException(e, "ERROR")
+        LogTail.append(logMessage)
+        printer.printError(logMessage, err)
+    }
     fun newLine()
     fun debug(msg: String): String
     fun debug(msg: LogMessage)

@@ -1,9 +1,9 @@
 package application.mcp.server.tools
 
 import application.backwardCompatibility.BackwardCompatibilityCheckCommandV2
+import application.specmaticCommandLine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import picocli.CommandLine
 import java.io.File
 
 @Serializable
@@ -32,7 +32,7 @@ class BackwardCompatibilityTool {
         args.repoDir?.let { argsList.add("--repo-dir"); argsList.add(it) }
 
         val (exitCode, stdout, stderr) = captureStandardStreams {
-            CommandLine(command).execute(*argsList.toTypedArray())
+            specmaticCommandLine(command).execute(*argsList.toTypedArray())
         }
 
         return buildString {

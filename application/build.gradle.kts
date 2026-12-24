@@ -1,3 +1,5 @@
+import io.specmatic.gradle.checks.registerCommandLineExceptionHandlerCheck
+
 plugins {
     id("java")
     kotlin("jvm")
@@ -81,6 +83,15 @@ abstract class SpecmaticRuntimeClasspathArgumentProvider : CommandLineArgumentPr
 val specmaticRuntimeClasspathArgumentProvider = objects.newInstance<SpecmaticRuntimeClasspathArgumentProvider>().apply {
     runtimeClasspath.from(sourceSets.main.get().runtimeClasspath)
 }
+
+registerCommandLineExceptionHandlerCheck(
+    sources = fileTree("src/main/kotlin") {
+        include("**/*.kt")
+    },
+    allowlist = setOf(
+        "src/main/kotlin/application/SpecmaticCommandLine.kt",
+    ),
+)
 
 tasks.test {
     inputs.property("specmaticMcpE2eEnabled", providers.environmentVariable("SPECMATIC_MCP_E2E_ENABLED").orElse("true"))

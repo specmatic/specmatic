@@ -1,10 +1,10 @@
 package application.mcp.server.tools
 
+import application.specmaticCommandLine
 import application.validate.ValidateCommand
 import io.specmatic.core.utilities.SystemExit
 import io.specmatic.core.utilities.SystemExitException
 import kotlinx.serialization.Serializable
-import picocli.CommandLine
 import java.io.File
 
 @Serializable
@@ -26,7 +26,7 @@ class ValidateExamplesTool {
 
             val (exitCode, stdout, stderr) = captureStandardStreams {
                 SystemExit.throwOnExit {
-                    CommandLine(command).execute(*argsList.toTypedArray())
+                    specmaticCommandLine(command).execute(*argsList.toTypedArray())
                 }
             }
 

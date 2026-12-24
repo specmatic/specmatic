@@ -18,7 +18,7 @@ import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.core.value.StringValue
 import io.specmatic.core.value.Value
 
-class NoLogPrinter: CompositePrinter() {
+class NoLogPrinter: CompositePrinter(emptyList()) {
     override fun print(msg: LogMessage, indentation: String) {
         return
     }

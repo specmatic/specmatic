@@ -2,9 +2,9 @@ package application.mcp.server.tools
 
 import application.mcp.utils.JunitReportReader
 import application.TestCommand
+import application.specmaticCommandLine
 import io.specmatic.core.utilities.Flags.Companion.SPECMATIC_GENERATIVE_TESTS
 import kotlinx.serialization.Serializable
-import picocli.CommandLine
 import java.io.File
 import kotlin.io.path.createTempDirectory
 
@@ -40,7 +40,7 @@ class ContractTestTool(
                 argsList.add(junitReportDir.canonicalPath)
                 argsList.add(specFile.canonicalPath)
 
-                CommandLine(command).execute(*argsList.toTypedArray())
+                specmaticCommandLine(command).execute(*argsList.toTypedArray())
             }
 
             val summary = JunitReportReader().parseJUnitSummary(junitReportFile)

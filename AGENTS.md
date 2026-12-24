@@ -6,6 +6,9 @@ The PR body is this repository's `.github/PULL_REQUEST_TEMPLATE.md` with the bla
 ## Running gradle commands
 - When running a focused test, be sure to use the fully qualified test class name in the gradle command, e.g. `./gradlew test --tests "com.example.TestClass"`
 
+## Picocli commands
+- Create Picocli `CommandLine` instances with `specmaticCommandLine(command)` instead of raw `CommandLine(command)` so execution errors go through `SpecmaticExecutionExceptionHandler`. Enforced by the `checkCommandLineExceptionHandler` Gradle task.
+
 ## Project structure
 
 The following is a list of directories and the gradle modules that they contain:
