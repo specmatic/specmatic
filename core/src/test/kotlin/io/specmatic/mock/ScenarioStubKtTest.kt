@@ -839,7 +839,7 @@ paths:
                 listOf(
                     ">> before[0].executeFor.scenarios",
                     "R1002",
-                    "Example format expected (\"all\" or \"positive\" or \"negative\"), but example contained 1 (number)",
+                    "Example format expected (\"all\" or \"positive\" or \"negative\" or \"example\"), but example contained 1 (number)",
                 ),
             ),
             Arguments.of(
@@ -855,7 +855,7 @@ paths:
                 listOf(
                     ">> before[0].executeFor.scenarios",
                     "R1002",
-                    "Example format expected (\"all\" or \"positive\" or \"negative\"), but example contained \"invalid\"",
+                    "Example format expected (\"all\" or \"positive\" or \"negative\" or \"example\"), but example contained \"invalid\"",
                 ),
             ),
         )
