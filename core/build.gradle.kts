@@ -21,7 +21,7 @@ dependencies {
 
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("org.apache.commons:commons-lang3:3.22.0")
-    implementation("io.cucumber:gherkin:33.0.0")
+    implementation("io.cucumber:gherkin:43.1.2")
     implementation("io.ktor:ktor-server-netty-jvm:2.3.13") {
         exclude(group = "io.netty", module = "netty-handler")
     }
