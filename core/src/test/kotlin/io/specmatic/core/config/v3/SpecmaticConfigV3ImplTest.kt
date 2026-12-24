@@ -127,6 +127,23 @@ class SpecmaticConfigV3ImplTest {
     fun `should return similar values between v2 and v3 test data`(testCase: TestCase) = testCase.run(tempDir)
 
     @Test
+    fun `should read git shallow clone from general settings and default to false`() {
+        val configured = v3Config(
+            """
+            version: 3
+            specmatic:
+              settings:
+                general:
+                  gitShallowClone: true
+            """.trimIndent()
+        )
+        val unset = v3Config("version: 3")
+
+        assertThat(configured.getGitShallowClone()).isTrue()
+        assertThat(unset.getGitShallowClone()).isFalse()
+    }
+
+    @Test
     fun `should not resolve swagger url from an arbitrary openapi run options spec`() {
         val config = v3Config(
             """

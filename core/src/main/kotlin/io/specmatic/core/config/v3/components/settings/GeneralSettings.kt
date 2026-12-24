@@ -11,6 +11,7 @@ data class GeneralSettings(
     val ignoreInlineExamples: Boolean? = null,
     val ignoreInlineExampleWarnings: Boolean? = null,
     val prettyPrint: Boolean? = null,
+    val gitShallowClone: Boolean? = null,
     val logging: LoggingConfiguration? = null,
     val featureFlags: FeatureFlags? = null,
     @field:JsonDeserialize(using = ExampleTemplateStringDeserializer::class)
