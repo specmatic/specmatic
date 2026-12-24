@@ -17,4 +17,4 @@ Failed to load newer specification '@SPEC_PATH@' from branch 'change', due to fo
 
 >> components.schemas.PetAdoptionState.properties.adoptionLastUpdatedBy.enum
 
-    Enum values must contain null if the enum is marked nullable, adding null value
+    Enum values must contain null if the enum is marked nullable

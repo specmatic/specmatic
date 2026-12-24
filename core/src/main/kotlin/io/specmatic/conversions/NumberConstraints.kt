@@ -75,7 +75,7 @@ data class NumberConstraints(
             OpenApiLintViolations.INVALID_NUMERIC_BOUNDS
         }.message {
             "$realizedMaxSource $effectiveMax cannot be less than $realizedMinSource $effectiveMin"
-        }.orUse {
+        }.orUse("Using ${effectiveMin.plus(smallestInc)} for $realizedMaxSource.") {
             effectiveMin.plus(smallestInc)
         }.build()
 

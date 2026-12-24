@@ -33,9 +33,15 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
         return CollectorContext(collector, newSegments)
     }
 
-    fun <T> safely(fallback: () -> T, message: String? = null, ruleViolation: RuleViolation? = null, block: (CollectorContext) -> T): T {
+    fun <T> safely(
+        fallback: () -> T,
+        message: String? = null,
+        ruleViolation: RuleViolation? = null,
+        fallbackHint: String? = null,
+        block: (CollectorContext) -> T
+    ): T {
         return runCatching { block(this) }.getOrElse { e ->
-            recordException(message, e, ruleViolation)
+            recordException(message, e, ruleViolation, fallbackHint)
             fallback()
         }
     }
@@ -56,16 +62,26 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
         return DiagnosticMessageBuilder(this, name, value, isValid(value))
     }
 
-    fun attempt(message: String? = null, ruleViolation: RuleViolation? = null, block: (CollectorContext) -> Unit): Boolean {
+    fun attempt(
+        message: String? = null,
+        ruleViolation: RuleViolation? = null,
+        fallbackHint: String? = null,
+        block: (CollectorContext) -> Unit
+    ): Boolean {
         return runCatching { block(this); true }.getOrElse { e ->
-            recordException(message, e, ruleViolation)
+            recordException(message, e, ruleViolation, fallbackHint)
             false
         }
     }
 
-    fun record(message: String, isWarning: Boolean = false, ruleViolation: RuleViolation? = null) {
+    fun record(
+        message: String,
+        isWarning: Boolean = false,
+        ruleViolation: RuleViolation? = null,
+        fallbackHint: String? = null
+    ) {
         val failure = Result.Failure(message = message, isPartial = isWarning, ruleViolation = ruleViolation)
-        recordError(failure)
+        recordError(failure, fallbackHint)
     }
 
     fun buildPath(name: String): String {
@@ -75,20 +91,26 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
         )
     }
 
-    fun recordEntry(entry: Result.Failure) = collector.record(entry)
+    fun recordEntry(entry: Result.Failure, fallbackHint: String? = null) = collector.record(entry, fallbackHint)
 
     fun toCollector(): DiagnosticCollector = collector
 
-    private fun recordException(message: String?, exception: Throwable, ruleViolation: RuleViolation? = null) {
+    private fun recordException(
+        message: String?,
+        exception: Throwable,
+        ruleViolation: RuleViolation? = null,
+        fallbackHint: String? = null
+    ) {
         val exceptionFailure = exception.toFailure()
         recordError(if (message != null) {
             Result.Failure(message = message, cause = exceptionFailure, ruleViolation = ruleViolation)
         } else {
             ruleViolation?.let { exceptionFailure.withRuleViolation(it) } ?: exceptionFailure
-        })
+        }, fallbackHint)
     }
 
-    private fun recordError(failure: Result.Failure) = recordEntry(failure.breadCrumb(pathOrRoot))
+    private fun recordError(failure: Result.Failure, fallbackHint: String? = null) =
+        recordEntry(failure.breadCrumb(pathOrRoot), fallbackHint)
 
     fun <T: Number> requireMinimum(name: String, value: T, minimum: T, ruleViolation: RuleViolation, message: ((T, T) -> String)? = null): T {
         val valueInBigDecimal = value.toBigDecimal()
@@ -96,7 +118,7 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
         return check(name = name, value = value, isValid = { valueInBigDecimal >= minimumInBigDecimal })
             .violation { ruleViolation }
             .message { message?.invoke(value, minimum) ?: "$name $value cannot be less than $minimum" }
-            .orUse { minimum }
+            .orUse("Using $minimum for $name.") { minimum }
             .build()
     }
 
@@ -106,7 +128,7 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
         return check<T?>(name = name, value = value, isValid = { valueInBigDecimal >= minimumInBigDecimal })
             .violation { ruleViolation }
             .message { message?.invoke(value, minimum) ?: "$name must be greater than or equal to $minimum" }
-            .orUse { null }
+            .orUse("Ignoring $name.") { null }
             .build()
     }
 }

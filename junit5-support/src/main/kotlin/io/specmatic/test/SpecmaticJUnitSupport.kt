@@ -1,7 +1,9 @@
 package io.specmatic.test
 
 import io.specmatic.conversions.convertPathParameterStyle
+import io.specmatic.conversions.diagnostics.SpecificationDiagnosticEntry
 import io.specmatic.conversions.diagnostics.SpecificationDiagnosticHandler
+import io.specmatic.conversions.diagnostics.SpecificationDiagnostics
 import io.specmatic.core.*
 import io.specmatic.core.filters.ScenarioMetadataFilter
 import io.specmatic.core.filters.ScenarioMetadataFilter.Companion.filterUsingDecisions
@@ -628,7 +630,10 @@ open class SpecmaticJUnitSupport {
         }.toList()
 
         val (validatedScenarioDecisions, result) = featureWithExternalizedExamples.validateAndFilterExamples(filteredScenarioDecisions)
-        SpecificationDiagnosticHandler.handle(result, specmaticConfig.getTestLenientMode() != false, logger)
+        val diagnostics = SpecificationDiagnostics(
+            if (result is Result.Failure) listOf(SpecificationDiagnosticEntry(result)) else emptyList()
+        )
+        SpecificationDiagnosticHandler.handle(diagnostics, specmaticConfig.getTestLenientMode() != false, logger)
 
         val validatedScenarios = validatedScenarioDecisions.mapNotNull { (it as? Decision.Execute)?.value }
         val validExampleFeature = featureWithExternalizedExamples.copy(scenarios = validatedScenarios.toList())

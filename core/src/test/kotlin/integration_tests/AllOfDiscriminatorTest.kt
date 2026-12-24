@@ -484,7 +484,7 @@ class AllOfDiscriminatorTest {
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
 
-            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Common", "In lenient mode, using declaration")
+            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Common", "Fallback applied: Using declaration")
             assertThat(generated.map { it.jsonObject.getValue("petType").toStringLiteral() })
                 .containsExactlyInAnyOrder("DOG", "Cat")
             assertThat(generated).isNotEmpty.allSatisfy { value ->
@@ -522,7 +522,7 @@ class AllOfDiscriminatorTest {
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
 
-            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "Cat", "In lenient mode, using declaration")
+            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "Cat", "Fallback applied: Using declaration")
             assertThat(generated.map { it.jsonObject.getValue("petType").toStringLiteral() })
                 .containsExactlyInAnyOrder("DOG", "Cat")
             assertThat(generated).allSatisfy { assertThat(pattern.matches(it, resolver).isSuccess()).isTrue() }
@@ -543,7 +543,7 @@ class AllOfDiscriminatorTest {
             val resolver = resolver(feature)
             val generated = pattern.newBasedOn(Row(), resolver).map { it.value.generate(resolver) as JSONObjectValue }.toList()
 
-            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "In lenient mode, using declaration")
+            assertThat(output).contains("Conflicting discriminator", "MixedPet", "Dog", "Fallback applied: Using declaration")
             assertThat(generated.map { it.jsonObject.getValue("petType").toStringLiteral() })
                 .containsExactlyInAnyOrder("DOG", "Cat")
             assertThat(generated).allSatisfy { assertThat(pattern.matches(it, resolver).isSuccess()).isTrue() }
@@ -569,7 +569,7 @@ class AllOfDiscriminatorTest {
                     "with mappings {",
                     "first declaration with explicit mappings"
                 )
-                .doesNotContain("Discriminator value", "In lenient mode, keeping the original property pattern", "with mappings {}")
+                .doesNotContain("Discriminator value", "Keeping the declared schema for property", "with mappings {}")
             val examples = listOf(
                 """{"petType":"DOG","id":"P-001","breed":"Beagle"}""",
                 """{"petType":"CAT","id":"P-002","furColour":"Grey"}""",
@@ -631,7 +631,7 @@ class AllOfDiscriminatorTest {
             val pattern = responsePattern(feature)
             val resolver = resolver(feature)
 
-            assertThat(output).contains("DOG", "petType", "Discriminator", "In lenient mode, keeping the original property pattern")
+            assertThat(output).contains("DOG", "petType", "Discriminator", """Keeping the declared schema for property "petType" instead of forcing discriminator value "DOG".""")
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"CAT","id":"P-001","name":"Spot"}"""), resolver).isSuccess()).isTrue()
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"DOG","id":"P-001","name":"Spot"}"""), resolver).isSuccess()).isFalse()
         }
@@ -734,7 +734,7 @@ class AllOfDiscriminatorTest {
 
             val (output, feature) = spec.toLenientFeatureWithReport()
 
-            assertThat(output).contains("petType", "Dog", "missing", "keeping the schema unchanged")
+            assertThat(output).contains("petType", "Dog", "missing", """Leaving schema "Dog" without the "petType" discriminator constraint.""")
             assertThat(responsePattern(feature).matches(
                 parsedJSONObject("""{"petType":"Cat","furColour":"Grey"}"""), resolver(feature)
             ).isSuccess()).isTrue()
@@ -760,7 +760,7 @@ class AllOfDiscriminatorTest {
 
             val (output, feature) = spec.toLenientFeatureWithReport()
 
-            assertThat(output).contains("Conflicting discriminator", "Pet", "Dog", "In lenient mode, using declaration")
+            assertThat(output).contains("Conflicting discriminator", "Pet", "Dog", "Fallback applied: Using declaration")
             assertThat(feature.scenarios).hasSize(1)
         }
 
@@ -830,7 +830,7 @@ class AllOfDiscriminatorTest {
             val (output, feature) = spec.toLenientFeatureWithReport()
             val pattern = responsePattern(feature)
 
-            assertThat(output).contains("OAS0045", "Pet", "Dog", "DOG", "retaining the enclosing declaration", "explicit branch mappings are not applied")
+            assertThat(output).contains("OAS0045", "Pet", "Dog", "DOG", "Using the parent discriminator declaration", "ignoring the explicit branch mappings")
                 .doesNotContain("explicit mappings take precedence")
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"Dog","breed":"Beagle"}"""), resolver(feature)).isSuccess()).isTrue()
             assertThat(pattern.matches(parsedJSONObject("""{"petType":"DOG","breed":"Beagle"}"""), resolver(feature)).isSuccess()).isFalse()
@@ -858,8 +858,9 @@ class AllOfDiscriminatorTest {
             val enclosingConflicts = output.lines().filter { it.contains("enclosing declaration at components.schemas.Pet") }
 
             assertThat(enclosingConflicts).hasSize(2)
-            assertThat(enclosingConflicts).anySatisfy { assertThat(it).contains("FirstBase", "DOG", "explicit branch mappings are not applied") }
-            assertThat(enclosingConflicts).anySatisfy { assertThat(it).contains("SecondBase", "CANINE", "explicit branch mappings are not applied") }
+            assertThat(enclosingConflicts).anySatisfy { assertThat(it).contains("FirstBase", "DOG") }
+            assertThat(enclosingConflicts).anySatisfy { assertThat(it).contains("SecondBase", "CANINE") }
+            assertThat(output).contains("Fallback applied: Using the parent discriminator declaration and ignoring the explicit branch mappings.")
         }
 
         @ParameterizedTest
@@ -903,13 +904,13 @@ class AllOfDiscriminatorTest {
         }
 
         private fun parseLenientWithReport(spec: String): Pair<String, Feature> {
-            val (feature, diagnostics) = OpenApiSpecification.fromYAML(spec, "discriminator_declarations.yaml", lenientMode = true).toFeatureLenient()
-            return diagnostics.reportString() to feature
+            val (feature, diagnostics) = OpenApiSpecification.fromYAML(spec, "discriminator_declarations.yaml", lenientMode = true).toFeatureWithDiagnostics()
+            return diagnostics.toResultWithFallbackHints().reportString() to feature
         }
 
         private fun OpenApiSpecification.toLenientFeatureWithReport(): Pair<String, Feature> {
-            val (feature, diagnostics) = toFeatureLenient()
-            return diagnostics.reportString() to feature
+            val (feature, diagnostics) = toFeatureWithDiagnostics()
+            return diagnostics.toResultWithFallbackHints().reportString() to feature
         }
 
         private fun responsePattern(feature: Feature) = feature.scenarios.single().httpResponsePattern.body

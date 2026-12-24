@@ -29,7 +29,7 @@ internal class ObjectPropertyConstraints(
                 "minProperties $nonNegativeMinimum requires at least ${describePropertyCount(nonNegativeMinimum)}, " +
                     "but the schema declares only ${describePropertyCount(propertyPatterns.size)} and additional properties are not allowed. " +
                     "No object can satisfy these constraints."
-            }.orUse { propertyPatterns.size }.build()
+            }.orUse("Using ${propertyPatterns.size} for minProperties.") { propertyPatterns.size }.build()
             else -> nonNegativeMinimum
         }
     }
@@ -42,7 +42,7 @@ internal class ObjectPropertyConstraints(
             OpenApiLintViolations.INVALID_MAX_PROPERTIES
         }.message {
             maximumConflictMessage(maximum, schema.minProperties)
-        }.orUse {
+        }.orUse("Raising maxProperties to ${maxOf(maximum, minProperties ?: 0, requiredPropertyNames.size)}.") {
             maxOf(maximum, minProperties ?: 0, requiredPropertyNames.size)
         }.build()
     }
