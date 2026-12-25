@@ -44,8 +44,8 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
-    implementation("org.eclipse.jgit:org.eclipse.jgit:7.4.0.202509020913-r")
-    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r") {
+    implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
+    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.8.1.202611041320-r") {
         exclude(group = "org.apache.sshd", module = "sshd-osgi")
         exclude(group = "org.apache.sshd", module = "sshd-sftp")
     }
