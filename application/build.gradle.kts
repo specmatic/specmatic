@@ -37,7 +37,7 @@ dependencies {
         exclude(group = "org.apache.sshd", module = "sshd-osgi")
         exclude(group = "org.apache.sshd", module = "sshd-sftp")
     }
-    implementation("org.apache.sshd:sshd-osgi:2.20.1")
+    implementation("org.apache.sshd:sshd-osgi:2.21.0")
     implementation("org.apache.sshd:sshd-sftp:2.20.1") {
         // These classes are already bundled in sshd-osgi.
         exclude(group = "org.apache.sshd", module = "sshd-common")
