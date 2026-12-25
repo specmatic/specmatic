@@ -16,8 +16,7 @@ import java.io.File
 fun clone(workingDirectory: File, gitRepo: GitRepo, specmaticConfig: SpecmaticConfig): File {
     val cloneDirectory = gitRepo.directoryRelativeTo(workingDirectory)
 
-    resetCloneDirectory(cloneDirectory)
-    clone(gitRepo.gitRepositoryURL, cloneDirectory, specmaticConfig)
+    clone(gitRepo.gitRepositoryURL, cloneDirectory, gitRepo.branchName, specmaticConfig)
 
     return cloneDirectory
 }
@@ -48,14 +47,14 @@ fun checkout(workingDirectory: File, branchName: String, useCurrentBranchForCent
     }
 }
 
-private fun clone(gitRepositoryURI: String, cloneDirectory: File, specmaticConfig: SpecmaticConfig) {
+private fun clone(gitRepositoryURI: String, cloneDirectory: File, branchName: String?, specmaticConfig: SpecmaticConfig) {
     val systemGit: GitCommand = SystemGit(cloneDirectory.parent, "-", AzureAuthCredentials(specmaticConfig, gitRepositoryURI))
-    cloneWithSystemGit(gitRepositoryURI, cloneDirectory, systemGit)
+    cloneWithSystemGit(gitRepositoryURI, cloneDirectory, branchName, systemGit)
 }
 
-internal fun cloneWithSystemGit(gitRepositoryURI: String, cloneDirectory: File, systemGit: GitCommand) {
+internal fun cloneWithSystemGit(gitRepositoryURI: String, cloneDirectory: File, branchName: String?, systemGit: GitCommand) {
     try {
-        systemGit.clone(gitRepositoryURI, cloneDirectory)
+        systemGit.shallowClone(gitRepositoryURI, cloneDirectory, branchName)
     } catch (e: Throwable) {
         throw enrichContractRepoAccessError(e.message ?: exceptionCauseMessage(e), gitRepositoryURI)
     }
@@ -86,13 +85,6 @@ private fun looksLikeContractRepoReadAccessIssue(message: String): Boolean {
             "requested url returned error: 401" in normalizedMessage ||
             "write access to repository not granted" in normalizedMessage ||
             "authentication failed" in normalizedMessage
-}
-
-private fun resetCloneDirectory(cloneDirectory: File) {
-    logger.log("Resetting ${cloneDirectory.absolutePath}")
-    if (cloneDirectory.exists())
-        cloneDirectory.deleteRecursively()
-    cloneDirectory.mkdirs()
 }
 
 fun evaluateEnvVariablesInGitRepoURI(gitRepositoryURI: String, environmentVariables: Map<String, String>): String {

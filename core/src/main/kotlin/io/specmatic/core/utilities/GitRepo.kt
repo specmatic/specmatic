@@ -3,11 +3,16 @@ package io.specmatic.core.utilities
 import io.specmatic.core.APPLICATION_NAME_LOWER_CASE
 import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.Configuration
+import io.specmatic.core.git.GitCommand
+import io.specmatic.core.git.NonZeroExitError
 import io.specmatic.core.git.SystemGit
-import io.specmatic.core.git.checkout
 import io.specmatic.core.git.clone
+import io.specmatic.core.git.evaluateEnvVariablesInGitRepoURI
 import io.specmatic.core.log.logger
+import io.specmatic.core.pattern.ContractException
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 
 interface GitSource
 
@@ -20,7 +25,7 @@ data class GitRepo(
     val useCurrentBranchForCentralRepo: Boolean = false,
     private val specmaticConfig: SpecmaticConfig = SpecmaticConfig()
 ) : ContractSource, GitSource {
-    private val repoName = gitRepositoryURL.split("/").last().removeSuffix(".git")
+    private val repoName = gitRepositoryURL.substringAfterLast('/').substringAfterLast('\\').removeSuffix(".git")
     override fun pathDescriptor(path: String): String {
         return "${repoName}:${path}"
     }
@@ -58,33 +63,7 @@ data class GitRepo(
                 defaultRepoDir
             }
 
-            else -> {
-                val reposBaseDir = localRepoDir(workingDirectory)
-                val contractsRepoDir =  this.directoryRelativeTo(reposBaseDir)
-                logger.log("Looking for a contract repo checkout at: ${contractsRepoDir.canonicalPath}")
-                when {
-                    !contractsRepoDir.exists() -> {
-                        logger.log("Contract repo dir does not exist.")
-                        cloneRepoAndCheckoutBranch(reposBaseDir, this)
-                    }
-                    isNotOnBranch(contractsRepoDir) -> {
-                        logger.log("Contract repo exists but is not on the correct branch.")
-                        cloneRepoAndCheckoutBranch(reposBaseDir, this)
-                    }
-                    isBehind(contractsRepoDir) -> {
-                        logger.log("Contract repo exists but is behind the remote.")
-                        cloneRepoAndCheckoutBranch(reposBaseDir, this)
-                    }
-                    isClean(contractsRepoDir) -> {
-                        logger.log("Contract repo exists, is clean, and is up to date with remote.")
-                        contractsRepoDir
-                    }
-                    else -> {
-                        logger.log("Contract repo exists, but it is not clean.")
-                        cloneRepoAndCheckoutBranch(reposBaseDir, this)
-                    }
-                }
-            }
+            else -> loadManagedRepository(workingDirectory)
         }
 
         return selector.select(this).map {
@@ -113,43 +92,130 @@ data class GitRepo(
         }
     }
 
-    private fun isNotOnBranch(contractRepoDir: File): Boolean {
-        val sourceGit = getSystemGit(contractRepoDir.path)
-        val expectedBranch = branchName ?: sourceGit.getOriginDefaultBranchName()
-        val currentBranch = sourceGit.currentBranch()
-        return expectedBranch != currentBranch
+    private fun localRepoDir(workingDirectory: String): File {
+        return File(workingDirectory).resolve("repos")
     }
 
-    private fun isClean(contractsRepoDir: File): Boolean {
-        val sourceGit = getSystemGit(contractsRepoDir.path)
-        return sourceGit.statusPorcelain().isEmpty()
-    }
+    private fun loadManagedRepository(workingDirectory: String): File {
+        val reposBaseDir = localRepoDir(workingDirectory)
+        val repositoryDirectory = resolveManagedRepoDirectory(reposBaseDir)
 
-    private fun isBehind(contractsRepoDir: File): Boolean {
-        val sourceGit = getSystemGitWithAuth(contractsRepoDir.path, specmaticConfig, gitRepositoryURL)
-        val currentBranch = sourceGit.currentBranch()
-        val upstreamBranch = sourceGit.currentRemoteBranch()
-
-        if (upstreamBranch == currentBranch) {
-            logger.debug("No upstream found for branch $currentBranch in ${contractsRepoDir.path}. Assuming repository is up to date.")
-            return false
+        logger.log("Looking for a contract repo checkout at: ${repositoryDirectory.canonicalPath}")
+        when {
+            !repositoryDirectory.exists() -> {
+                logger.log("Managed contract repository does not exist.")
+            }
+            repositoryDirectory.list()?.isEmpty() == true -> {
+                logger.log("Managed contract repository directory is empty.")
+            }
+            else -> {
+                return synchronizeManagedRepository(repositoryDirectory)
+            }
         }
 
-        sourceGit.fetch()
-
-        return sourceGit.revisionsBehindCount() > 0
+        return cloneManagedRepository(reposBaseDir)
     }
 
-    private fun cloneRepoAndCheckoutBranch(reposBaseDir: File, gitRepo: GitRepo): File {
-        logger.log("Cloning $gitRepositoryURL into ${reposBaseDir.path}")
-        reposBaseDir.mkdirs()
-        val repositoryDirectory = clone(reposBaseDir, gitRepo, specmaticConfig)
-        when (branchName) {
-            null -> logger.log("No branch specified, using default branch")
-            else -> checkout(repositoryDirectory, branchName, useCurrentBranchForCentralRepo)
+    private fun resolveManagedRepoDirectory(reposBaseDir: File): File {
+        val repositoryDirectory = directoryRelativeTo(reposBaseDir)
+        val isDirectChild = repositoryDirectory.canonicalFile.parentFile == reposBaseDir.canonicalFile
+        val isSymbolicLink = Files.isSymbolicLink(reposBaseDir.toPath()) || Files.isSymbolicLink(repositoryDirectory.toPath())
+
+        if (!isDirectChild || isSymbolicLink) {
+            throw ContractException("Managed contract repository path must be a direct, non-symlink child of ${reposBaseDir.absolutePath}")
         }
+
         return repositoryDirectory
     }
 
-    private fun localRepoDir(workingDirectory: String): File = File(workingDirectory).resolve("repos")
+    private fun synchronizeManagedRepository(repositoryDirectory: File): File {
+        val sourceGit = getSystemGitWithAuth(repositoryDirectory.path, specmaticConfig, gitRepositoryURL)
+        verifyManagedRepository(repositoryDirectory, sourceGit)
+
+        val selectedBranch = branchName ?: sourceGit.getOriginDefaultBranchName()
+        if (selectedBranch == null) {
+            logger.log("Local origin/HEAD is unavailable. Re-cloning to obtain the remote default branch.")
+            return recloneManagedRepository(repositoryDirectory)
+        }
+
+        val branchSelection = branchName?.let { "branch '$it'" } ?: "remote default branch '$selectedBranch'"
+        logger.log("Synchronizing managed contract repository at ${repositoryDirectory.absolutePath} using $branchSelection.")
+        sourceGit.fetchRemoteBranch(selectedBranch)
+
+        try {
+            sourceGit.checkoutAndCleanRemoteBranch(selectedBranch)
+        } catch (failure: NonZeroExitError) {
+            logger.log("Local checkout or cleanup failed: $failure. Attempting re-clone.")
+            return recloneManagedRepository(repositoryDirectory, failure)
+        }
+
+        logger.log("Successfully synchronized managed contract repository at ${repositoryDirectory.absolutePath} using $branchSelection.")
+        return repositoryDirectory
+    }
+
+    private fun recloneManagedRepository(repositoryDirectory: File, originalFailure: Throwable? = null): File {
+        logger.log("Re-cloning managed contract repository at ${repositoryDirectory.absolutePath}.")
+
+        return try {
+            deleteManagedRepository(repositoryDirectory)
+            cloneManagedRepository(repositoryDirectory.parentFile).also {
+                logger.log("Managed contract repository re-clone succeeded at ${it.absolutePath}.")
+            }
+        } catch (failure: Exception) {
+            val message = "Could not re-clone managed contract repository at ${repositoryDirectory.absolutePath}"
+            val originalFailureDetail = originalFailure?.let { " Original failure: $it." }.orEmpty()
+            val exception = ContractException(
+                exceptionCause = failure,
+                errorMessage = "$message. Recovery failure: $failure.$originalFailureDetail"
+            )
+
+            originalFailure?.let(exception::addSuppressed)
+            throw exception
+        }
+    }
+
+    private fun deleteManagedRepository(repositoryDirectory: File) {
+        Files.walk(repositoryDirectory.toPath()).use { paths ->
+            paths.sorted(Comparator.reverseOrder()).forEach { path ->
+                if (!path.toFile().delete()) {
+                    throw IOException("Could not delete $path")
+                }
+            }
+        }
+    }
+
+    private fun cloneManagedRepository(reposBaseDir: File): File {
+        reposBaseDir.mkdirs()
+        val branchSelection = branchName?.let { "branch '$it'" } ?: "the remote default branch"
+        logger.log("Cloning managed contract repository using $branchSelection.")
+        return clone(reposBaseDir, this, specmaticConfig)
+    }
+
+    private fun verifyManagedRepository(repositoryDirectory: File, sourceGit: GitCommand) {
+        val expectedRoot = repositoryDirectory.canonicalFile
+
+        val gitDirectory = repositoryDirectory.resolve(".git").toPath()
+        if (Files.isSymbolicLink(gitDirectory) || !Files.isDirectory(gitDirectory)) {
+            throw ContractException(errorMessage = """
+            Cannot establish ownership of managed contract repository at ${repositoryDirectory.absolutePath}.
+            It must contain its own .git directory as an ordinary directory.
+            """.trimIndent())
+        }
+
+        val actualRoot = File(sourceGit.gitRoot()).canonicalFile
+        if (actualRoot != expectedRoot) {
+            throw ContractException(errorMessage = """
+            Cannot establish ownership of managed contract repository at ${repositoryDirectory.absolutePath}.
+            Git reports repository root ${actualRoot.absolutePath}.
+            """.trimIndent())
+        }
+
+        val expectedRemote = evaluateEnvVariablesInGitRepoURI(gitRepositoryURL, System.getenv())
+        if (!sourceGit.remoteUrlMatches(expectedRemote, repositoryDirectory.parentFile)) {
+            throw ContractException(errorMessage = """
+            Cannot establish ownership of managed contract repository at ${repositoryDirectory.absolutePath}.
+            Its origin fetch URL does not match its configured remote.
+            """.trimIndent())
+        }
+    }
 }

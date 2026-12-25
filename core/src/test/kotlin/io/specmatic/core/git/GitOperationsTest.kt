@@ -31,11 +31,11 @@ class GitOperationsTest {
         val cloneDirectory = File("enterprise")
         val systemGit = mockk<GitCommand>()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } returns mockk<SystemGit>()
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } returns mockk<SystemGit>()
 
-        cloneWithSystemGit(gitRepositoryURI, cloneDirectory, systemGit)
+        cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
 
-        verify(exactly = 1) { systemGit.clone(gitRepositoryURI, cloneDirectory) }
+        verify(exactly = 1) { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) }
     }
 
     @Test
@@ -50,6 +50,7 @@ class GitOperationsTest {
                 cloneWithSystemGit(
                     gitRepositoryURI,
                     cloneDirectory,
+                    null,
                     SystemGit(tempDir.absolutePath, authCredentials = NoGitAuthCredentials)
                 )
             }
@@ -70,6 +71,7 @@ class GitOperationsTest {
             cloneWithSystemGit(
                 gitRepositoryURI,
                 cloneDirectory,
+                null,
                 SystemGit(tempDir.absolutePath, authCredentials = NoGitAuthCredentials)
             )
         }
@@ -89,10 +91,10 @@ class GitOperationsTest {
             fatal: unable to access '$gitRepositoryURI/': The requested URL returned error: 403
             """.trimIndent()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } throws NonZeroExitError(originalMessage, 128)
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } throws NonZeroExitError(originalMessage, 128)
 
         val exception = assertThrows<ContractException> {
-            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, systemGit)
+            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
         }
 
         assertThat(exception.message).contains("Failed to read contract repository $gitRepositoryURI")
@@ -107,10 +109,10 @@ class GitOperationsTest {
         val cloneDirectory = File("enterprise")
         val systemGit = mockk<GitCommand>()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } throws NonZeroExitError("repository unavailable", 128)
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } throws NonZeroExitError("repository unavailable", 128)
 
         val exception = assertThrows<ContractException> {
-            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, systemGit)
+            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
         }
 
         assertThat(exception.message).isEqualTo("repository unavailable")
@@ -123,10 +125,10 @@ class GitOperationsTest {
         val cloneDirectory = File("enterprise")
         val systemGit = mockk<GitCommand>()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } throws RuntimeException(null, IllegalStateException("deep cause"))
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } throws RuntimeException(null, IllegalStateException("deep cause"))
 
         val exception = assertThrows<ContractException> {
-            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, systemGit)
+            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
         }
 
         assertThat(exception.message).isEqualTo("deep cause")
