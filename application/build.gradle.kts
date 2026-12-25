@@ -32,8 +32,8 @@ dependencies {
     implementation("org.junit.platform:junit-platform-launcher:1.14.5")
     implementation("org.junit.platform:junit-platform-reporting:1.14.5")
 
-    implementation("org.eclipse.jgit:org.eclipse.jgit:7.4.0.202509020913-r")
-    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r") {
+    implementation("org.eclipse.jgit:org.eclipse.jgit:8.0.0.202612020050-r")
+    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:8.0.0.202612020050-r") {
         exclude(group = "org.apache.sshd", module = "sshd-osgi")
         exclude(group = "org.apache.sshd", module = "sshd-sftp")
     }
