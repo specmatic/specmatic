@@ -22,17 +22,17 @@ dependencies {
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("org.apache.commons:commons-lang3:3.22.0")
     implementation("io.cucumber:gherkin:33.0.0")
-    implementation("io.ktor:ktor-server-netty-jvm:2.3.13") {
+    implementation("io.ktor:ktor-server-netty-jvm:3.6.3") {
         exclude(group = "io.netty", module = "netty-handler")
     }
-    implementation("io.ktor:ktor-server-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-network-tls-certificates-jvm:2.3.13")
-    implementation("io.ktor:ktor-client-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-client-apache-jvm:2.3.13")
-    implementation("io.ktor:ktor-server-cors-jvm:2.3.13")
-    implementation("io.ktor:ktor-server-double-receive-jvm:2.3.13")
-    implementation("io.ktor:ktor-server-content-negotiation-jvm:2.3.13")
-    implementation("io.ktor:ktor-serialization-jackson-jvm:2.3.13") {
+    implementation("io.ktor:ktor-server-core-jvm:3.6.3")
+    implementation("io.ktor:ktor-network-tls-certificates-jvm:3.6.3")
+    implementation("io.ktor:ktor-client-core-jvm:3.6.3")
+    implementation("io.ktor:ktor-client-apache-jvm:3.6.3")
+    implementation("io.ktor:ktor-server-cors-jvm:3.6.3")
+    implementation("io.ktor:ktor-server-double-receive-jvm:3.6.3")
+    implementation("io.ktor:ktor-server-content-negotiation-jvm:3.6.3")
+    implementation("io.ktor:ktor-serialization-jackson-jvm:3.6.3") {
         exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
         exclude(group = "com.fasterxml.jackson.module", module = "jackson-module-kotlin")
     }
@@ -73,7 +73,7 @@ dependencies {
     testImplementation("org.springframework:spring-web:6.2.18")
     testImplementation("io.mockk:mockk-jvm:1.14.13")
     testImplementation("org.assertj:assertj-core:3.27.7")
-    testImplementation("io.ktor:ktor-client-mock-jvm:2.3.13")
+    testImplementation("io.ktor:ktor-client-mock-jvm:3.6.3")
     implementation("org.junit.platform:junit-platform-launcher:1.14.5")
 }
 
