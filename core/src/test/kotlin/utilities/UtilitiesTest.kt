@@ -83,7 +83,7 @@ internal class UtilitiesTest {
         every { loadSources("/configFilePath") }.returns(sources)
 
         mockkStatic("io.specmatic.core.git.GitOperations")
-        every { clone(File(".spec/repos"), any(), any()) }.returns(File(".spec/repos/repo1"))
+        every { clone(any(), any(), any()) }.returns(File(".spec/repos/repo1"))
 
 
         val contractPaths = contractFilePathsFrom("/configFilePath", ".$CONTRACT_EXTENSION") { source -> source.stubContracts }
@@ -108,8 +108,7 @@ internal class UtilitiesTest {
 
         mockkStatic("io.specmatic.core.git.GitOperations")
         val repositoryDirectory = File(".spec/repos/repo1")
-        every { clone(File(".spec/repos"), any(), any()) }.returns(repositoryDirectory)
-        every { checkout(repositoryDirectory, branchName) }.returns(Unit)
+        every { clone(any(), any(), any()) }.returns(repositoryDirectory)
 
         val contractPaths = contractFilePathsFrom("/configFilePath", ".$CONTRACT_EXTENSION") { source -> source.stubContracts }
         val expectedContractPaths = listOf(
@@ -117,7 +116,7 @@ internal class UtilitiesTest {
             ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/b/1.$CONTRACT_EXTENSION", "git", "https://repo1", "featureBranch", "b/1.spec"),
             ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/c/1.$CONTRACT_EXTENSION", "git", "https://repo1", "featureBranch", "c/1.spec"),
         )
-        verify(exactly = 1) { checkout(repositoryDirectory, branchName) }
+        verify(exactly = 0) { checkout(any(), any()) }
         compare(contractPaths, expectedContractPaths)
     }
 
@@ -129,24 +128,23 @@ internal class UtilitiesTest {
     }
 
     @Test
-    fun `contractFilePathsFrom sources when contracts repo dir exists and is clean`() {
+    fun `contractFilePathsFrom sources synchronizes an existing checkout`() {
         val sources = listOf(GitRepo("https://repo1", null, listOf(), listOf("a/1.$CONTRACT_EXTENSION", "b/1.$CONTRACT_EXTENSION", "c/1.$CONTRACT_EXTENSION").toContractSourceEntries(), SourceProvider.git.toString()))
         File(".spec").deleteRecursively()
         File(".spec/repos/repo1").mkdirs()
+        File(".spec/repos/repo1/.git").mkdirs()
 
 
         val mockGitCommand = mockk<GitCommand>()
-        every { mockGitCommand.fetch() }.returns("")
-    every { mockGitCommand.revisionsBehindCount() }.returns(0)
-    every { mockGitCommand.statusPorcelain() }.returns("")
-    every { mockGitCommand.currentBranch() } returns "main"
-    every { mockGitCommand.currentRemoteBranch() } returns "origin/main"
-    every { mockGitCommand.getOriginDefaultBranchName() } returns "main"
+        every { mockGitCommand.gitRoot() } returns File(".spec/repos/repo1").canonicalPath
+        every { mockGitCommand.remoteUrlMatches("https://repo1", any()) } returns true
+        every { mockGitCommand.getOriginDefaultBranchName() } returns "main"
+        every { mockGitCommand.fetchRemoteBranch("main") } returns mockk<SystemGit>()
+        every { mockGitCommand.checkoutAndCleanRemoteBranch("main") } returns mockk<SystemGit>()
 
         mockkStatic("io.specmatic.core.utilities.Utilities")
         every { loadSources("/configFilePath") }.returns(sources)
         every { getSystemGitWithAuth(any(), any(), "https://repo1") }.returns(mockGitCommand)
-        every { getSystemGit(any()) }.returns(mockGitCommand)
 
         val contractPaths = contractFilePathsFrom("/configFilePath", ".$CONTRACT_EXTENSION") { source -> source.stubContracts }
         val expectedContractPaths = listOf(
@@ -155,6 +153,8 @@ internal class UtilitiesTest {
                 ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/c/1.$CONTRACT_EXTENSION", "git", "https://repo1",  specificationPath = "c/1.spec"),
         )
         contractPathsAreEqual(contractPaths, expectedContractPaths)
+        verify(exactly = 1) { mockGitCommand.fetchRemoteBranch("main") }
+        verify(exactly = 1) { mockGitCommand.checkoutAndCleanRemoteBranch("main") }
     }
 
     private fun contractPathsAreEqual(
@@ -178,70 +178,6 @@ internal class UtilitiesTest {
         return path.replace(Regex("^.:"), "")
     }
 
-
-    @Test
-    fun `contractFilePathsFrom sources when contracts repo dir exists and is not clean`() {
-        val sources = listOf(GitRepo("https://repo1", null, listOf(), listOf("a/1.$CONTRACT_EXTENSION", "b/1.$CONTRACT_EXTENSION", "c/1.$CONTRACT_EXTENSION").toContractSourceEntries(), SourceProvider.git.toString()))
-        File(".spec").deleteRecursively()
-        File(".spec/repos/repo1").mkdirs()
-
-        val mockGitCommand = mockk<GitCommand>()
-        every { mockGitCommand.fetch() }.returns("")
-    every { mockGitCommand.revisionsBehindCount() }.returns(0)
-    every { mockGitCommand.statusPorcelain() }.returns("someDir/someFile")
-    every { mockGitCommand.currentBranch() } returns "main"
-    every { mockGitCommand.currentRemoteBranch() } returns "origin/main"
-    every { mockGitCommand.getOriginDefaultBranchName() } returns "main"
-
-        mockkStatic("io.specmatic.core.utilities.Utilities")
-        every { loadSources("/configFilePath") }.returns(sources)
-        every { getSystemGitWithAuth(any(), any(), "https://repo1") }.returns(mockGitCommand)
-        every { getSystemGit(any()) }.returns(mockGitCommand)
-
-        mockkStatic("io.specmatic.core.git.GitOperations")
-        every { clone(File(".spec/repos"), any(), any()) }.returns(File(".spec/repos/repo1"))
-
-
-        val contractPaths = contractFilePathsFrom("/configFilePath", ".$CONTRACT_EXTENSION") { source -> source.stubContracts }
-        val expectedContractPaths = listOf(
-            ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/a/1.$CONTRACT_EXTENSION", "git", "https://repo1",  specificationPath = "a/1.spec"),
-            ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/b/1.$CONTRACT_EXTENSION", "git", "https://repo1",  specificationPath = "b/1.spec"),
-            ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/c/1.$CONTRACT_EXTENSION", "git", "https://repo1",  specificationPath = "c/1.spec"),
-        )
-        contractPathsAreEqual(contractPaths, expectedContractPaths)
-    }
-
-    @Test
-    fun `contractFilePathsFrom sources when contracts repo dir exists and is behind remote`() {
-        val sources = listOf(GitRepo("https://repo1", null, listOf(), listOf("a/1.$CONTRACT_EXTENSION", "b/1.$CONTRACT_EXTENSION", "c/1.$CONTRACT_EXTENSION").toContractSourceEntries(), SourceProvider.git.toString()))
-        File(".spec").deleteRecursively()
-        File(".spec/repos/repo1").mkdirs()
-
-        val mockGitCommand = mockk<GitCommand>()
-    every { mockGitCommand.statusPorcelain() }.returns("")
-    every { mockGitCommand.fetch() }.returns("changes")
-    every { mockGitCommand.revisionsBehindCount() }.returns(1)
-    every { mockGitCommand.currentBranch() } returns "main"
-    every { mockGitCommand.currentRemoteBranch() } returns "origin/main"
-    every { mockGitCommand.getOriginDefaultBranchName() } returns "main"
-
-        mockkStatic("io.specmatic.core.utilities.Utilities")
-        every { loadSources("/configFilePath") }.returns(sources)
-        every { getSystemGitWithAuth(any(), any(), "https://repo1") }.returns(mockGitCommand)
-        every { getSystemGit(any()) }.returns(mockGitCommand)
-
-        mockkStatic("io.specmatic.core.git.GitOperations")
-        every { clone(File(".spec/repos"), any(), any()) }.returns(File(".spec/repos/repo1"))
-
-
-        val contractPaths = contractFilePathsFrom("/configFilePath", ".$CONTRACT_EXTENSION") { source -> source.stubContracts }
-        val expectedContractPaths = listOf(
-            ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/a/1.$CONTRACT_EXTENSION", "git", "https://repo1",  specificationPath = "a/1.spec"),
-            ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/b/1.$CONTRACT_EXTENSION", "git", "https://repo1",  specificationPath = "b/1.spec"),
-            ContractPathData(".spec/repos/repo1", ".spec/repos/repo1/c/1.$CONTRACT_EXTENSION", "git", "https://repo1",  specificationPath = "c/1.spec"),
-        )
-        contractPathsAreEqual(contractPaths, expectedContractPaths)
-    }
 
     @Test
     fun `contractFilePathsFrom sources with mono repo`() {

@@ -5,8 +5,11 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.specmatic.core.Auth
+import io.specmatic.core.Configuration
 import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.SpecmaticConfigV1V2Common
+import io.specmatic.core.azure.AzureAuthCredentials
+import io.specmatic.core.azure.NoGitAuthCredentials
 import io.specmatic.core.pattern.ContractException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -23,53 +26,75 @@ class GitOperationsTest {
     }
 
     @Test
-    fun `orchestration clone should use system git when it succeeds`(@TempDir tempDir: File) {
+    fun `clone should use system git when it succeeds`() {
         val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
-        val cloneDirectory = tempDir.resolve("enterprise")
+        val cloneDirectory = File("enterprise")
         val systemGit = mockk<GitCommand>()
-        val jGitCloneCommand = mockk<JGitCloneCmd>()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } returns mockk<SystemGit>()
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } returns mockk<SystemGit>()
 
-        clone(gitRepositoryURI, cloneDirectory, SpecmaticConfigV1V2Common(), systemGit, jGitCloneCommand)
+        cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
 
-        verify(exactly = 1) { systemGit.clone(gitRepositoryURI, cloneDirectory) }
-        verify(exactly = 0) { jGitCloneCommand.execute(any(), any(), any()) }
+        verify(exactly = 1) { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) }
     }
 
     @Test
-    fun `orchestration clone should fall back to jgit when system git fails`(@TempDir tempDir: File) {
+    fun `clone should fail clearly when the configured system git is unavailable`(@TempDir tempDir: File) {
         val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
         val cloneDirectory = tempDir.resolve("enterprise")
-        val systemGit = mockk<GitCommand>()
-        val jGitCloneCommand = mockk<JGitCloneCmd>()
+        val originalGitCommand = Configuration.gitCommand
+        Configuration.gitCommand = tempDir.resolve("missing-git").absolutePath
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } throws RuntimeException("system git failed")
-        every { jGitCloneCommand.execute(any(), any(), any()) } returns Unit
+        try {
+            val exception = assertThrows<ContractException> {
+                cloneWithSystemGit(
+                    gitRepositoryURI,
+                    cloneDirectory,
+                    null,
+                    SystemGit(tempDir.absolutePath, authCredentials = NoGitAuthCredentials)
+                )
+            }
 
-        clone(gitRepositoryURI, cloneDirectory, SpecmaticConfigV1V2Common(), systemGit, jGitCloneCommand)
-
-        verify(exactly = 1) { systemGit.clone(gitRepositoryURI, cloneDirectory) }
-        verify(exactly = 1) { jGitCloneCommand.execute(any(), any(), any()) }
+            assertThat(exception.message).contains("Error running")
+            assertThat(exception.message).contains("missing-git")
+        } finally {
+            Configuration.gitCommand = originalGitCommand
+        }
     }
 
     @Test
-    fun `orchestration clone should enrich auth related failures`(@TempDir tempDir: File) {
-        val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
+    fun `clone should wrap a real nonzero git clone exit`(@TempDir tempDir: File) {
+        val gitRepositoryURI = tempDir.resolve("missing-repository").absolutePath
         val cloneDirectory = tempDir.resolve("enterprise")
+
+        val exception = assertThrows<ContractException> {
+            cloneWithSystemGit(
+                gitRepositoryURI,
+                cloneDirectory,
+                null,
+                SystemGit(tempDir.absolutePath, authCredentials = NoGitAuthCredentials)
+            )
+        }
+
+        assertThat(exception.message).contains("Error executing")
+        assertThat(exception.message).contains(gitRepositoryURI)
+    }
+
+    @Test
+    fun `clone should enrich auth related system git failures`() {
+        val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
+        val cloneDirectory = File("enterprise")
         val systemGit = mockk<GitCommand>()
-        val jGitCloneCommand = mockk<JGitCloneCmd>()
         val originalMessage =
             """
             remote: Write access to repository not granted.
             fatal: unable to access '$gitRepositoryURI/': The requested URL returned error: 403
             """.trimIndent()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } throws RuntimeException("system git failed")
-        every { jGitCloneCommand.execute(any(), any(), any()) } throws RuntimeException(originalMessage)
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } throws NonZeroExitError(originalMessage, 128)
 
         val exception = assertThrows<ContractException> {
-            clone(gitRepositoryURI, cloneDirectory, SpecmaticConfigV1V2Common(), systemGit, jGitCloneCommand)
+            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
         }
 
         assertThat(exception.message).contains("Failed to read contract repository $gitRepositoryURI")
@@ -79,17 +104,15 @@ class GitOperationsTest {
     }
 
     @Test
-    fun `orchestration clone should preserve non auth failure messages`(@TempDir tempDir: File) {
+    fun `clone should preserve non auth system git failure messages`() {
         val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
-        val cloneDirectory = tempDir.resolve("enterprise")
+        val cloneDirectory = File("enterprise")
         val systemGit = mockk<GitCommand>()
-        val jGitCloneCommand = mockk<JGitCloneCmd>()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } throws RuntimeException("system git failed")
-        every { jGitCloneCommand.execute(any(), any(), any()) } throws RuntimeException("repository unavailable")
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } throws NonZeroExitError("repository unavailable", 128)
 
         val exception = assertThrows<ContractException> {
-            clone(gitRepositoryURI, cloneDirectory, SpecmaticConfigV1V2Common(), systemGit, jGitCloneCommand)
+            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
         }
 
         assertThat(exception.message).isEqualTo("repository unavailable")
@@ -97,17 +120,15 @@ class GitOperationsTest {
     }
 
     @Test
-    fun `orchestration clone should use cause message when throwable message is null`(@TempDir tempDir: File) {
+    fun `clone should use cause message when system git throwable message is null`() {
         val gitRepositoryURI = "https://github.com/specmatic/enterprise.git"
-        val cloneDirectory = tempDir.resolve("enterprise")
+        val cloneDirectory = File("enterprise")
         val systemGit = mockk<GitCommand>()
-        val jGitCloneCommand = mockk<JGitCloneCmd>()
 
-        every { systemGit.clone(gitRepositoryURI, cloneDirectory) } throws RuntimeException("system git failed")
-        every { jGitCloneCommand.execute(any(), any(), any()) } throws RuntimeException(null, IllegalStateException("deep cause"))
+        every { systemGit.shallowClone(gitRepositoryURI, cloneDirectory, null) } throws RuntimeException(null, IllegalStateException("deep cause"))
 
         val exception = assertThrows<ContractException> {
-            clone(gitRepositoryURI, cloneDirectory, SpecmaticConfigV1V2Common(), systemGit, jGitCloneCommand)
+            cloneWithSystemGit(gitRepositoryURI, cloneDirectory, null, systemGit)
         }
 
         assertThat(exception.message).isEqualTo("deep cause")
@@ -163,6 +184,33 @@ class GitOperationsTest {
         val specmaticConfig = SpecmaticConfig()
 
         assertThat(getPersonalAccessToken(specmaticConfig, "https://gihub.com/org/repo.git")).isNull()
+    }
+
+    @Test
+    fun `system git auth headers should support personal access tokens`() {
+        val credentials = AzureAuthCredentials(
+            SpecmaticConfigV1V2Common(auth = Auth(personalAccessToken = "token-123")),
+            "https://github.com/specmatic/enterprise.git"
+        )
+
+        assertThat(credentials.gitCommandAuthHeaders()).containsExactly(
+            "-c",
+            "http.extraHeader=Authorization: Basic dG9rZW4tMTIzOg=="
+        )
+    }
+
+    @Test
+    fun `system git auth headers should support bearer files`(@TempDir tempDir: File) {
+        val bearerFile = tempDir.resolve("bearer.txt").apply { writeText("bearer-token\n") }
+        val credentials = AzureAuthCredentials(
+            SpecmaticConfigV1V2Common(auth = Auth(bearerFile = bearerFile.absolutePath)),
+            "https://github.com/specmatic/enterprise.git"
+        )
+
+        assertThat(credentials.gitCommandAuthHeaders()).containsExactly(
+            "-c",
+            "http.extraHeader=Authorization: Bearer bearer-token"
+        )
     }
 
     @Test

@@ -25,7 +25,10 @@ interface GitCommand {
     fun relativeGitPath(newerContractPath: String): Pair<GitCommand, String>
     fun fileIsInGitDir(newerContractPath: String): Boolean
     fun inGitRootOf(contractPath: String): GitCommand
-    fun shallowClone(gitRepositoryURI: String, cloneDirectory: File): SystemGit
+    fun shallowClone(gitRepositoryURI: String, cloneDirectory: File, branchName: String? = null): SystemGit
+    fun fetchRemoteBranch(branchName: String): SystemGit
+    fun checkoutAndCleanRemoteBranch(branchName: String): SystemGit
+    fun remoteUrlMatches(url: String, cloneWorkingDirectory: File): Boolean
     fun exists(treeish: String, relativePath: String): Boolean
     fun getCurrentBranch(): String
     fun statusPorcelain(): String
@@ -36,7 +39,7 @@ interface GitCommand {
     fun getFilesChangedInCurrentBranch(baseBranch: String): List<String>
     fun getFileInBranch(fileName: String, currentBranch: String, baseBranch: String): File?
     fun currentRemoteBranch(): String
-    fun getOriginDefaultBranchName(): String
+    fun getOriginDefaultBranchName(): String?
     fun remoteBranchExists(branchName: String): Boolean
     fun currentBranch(): String {
         return ""
