@@ -10,14 +10,7 @@ import io.specmatic.core.utilities.GitRepo
 import io.specmatic.core.utilities.exceptionCauseMessage
 import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.core.value.Value
-import org.eclipse.jgit.transport.http.HttpConnection
-import org.eclipse.jgit.transport.http.HttpConnectionFactory
-import org.eclipse.jgit.transport.http.JDKHttpConnectionFactory
-import org.eclipse.jgit.util.HttpSupport
 import java.io.File
-import java.io.IOException
-import java.net.Proxy
-import java.net.URL
 
 
 fun clone(workingDirectory: File, gitRepo: GitRepo, specmaticConfig: SpecmaticConfig): File {
@@ -57,26 +50,12 @@ fun checkout(workingDirectory: File, branchName: String, useCurrentBranchForCent
 
 private fun clone(gitRepositoryURI: String, cloneDirectory: File, specmaticConfig: SpecmaticConfig) {
     val systemGit: GitCommand = SystemGit(cloneDirectory.parent, "-", AzureAuthCredentials(specmaticConfig, gitRepositoryURI))
-    clone(gitRepositoryURI, cloneDirectory, specmaticConfig, systemGit, JGitCloneCmd())
+    cloneWithSystemGit(gitRepositoryURI, cloneDirectory, systemGit)
 }
 
-internal fun clone(
-    gitRepositoryURI: String,
-    cloneDirectory: File,
-    specmaticConfig: SpecmaticConfig,
-    systemGit: GitCommand,
-    jGitCloneCommand: JGitCloneCmd
-) {
+internal fun cloneWithSystemGit(gitRepositoryURI: String, cloneDirectory: File, systemGit: GitCommand) {
     try {
-        try {
-            systemGit.clone(gitRepositoryURI, cloneDirectory)
-        } catch(exception: Exception) {
-            logger.debug("Falling back to jgit after trying shallow clone")
-            logger.debug(exception.localizedMessage ?: exception.message ?: "")
-            logger.debug(exception.stackTraceToString())
-
-            jGitCloneCommand.execute(gitRepositoryURI, cloneDirectory, specmaticConfig)
-        }
+        systemGit.clone(gitRepositoryURI, cloneDirectory)
     } catch (e: Throwable) {
         throw enrichContractRepoAccessError(e.message ?: exceptionCauseMessage(e), gitRepositoryURI)
     }
@@ -114,20 +93,6 @@ private fun resetCloneDirectory(cloneDirectory: File) {
     if (cloneDirectory.exists())
         cloneDirectory.deleteRecursively()
     cloneDirectory.mkdirs()
-}
-
-internal class InsecureHttpConnectionFactory : HttpConnectionFactory {
-    @Throws(IOException::class)
-    override fun create(url: URL?): HttpConnection {
-        return create(url, null)
-    }
-
-    @Throws(IOException::class)
-    override fun create(url: URL?, proxy: Proxy?): HttpConnection {
-        val connection: HttpConnection = JDKHttpConnectionFactory().create(url, proxy)
-        HttpSupport.disableSslVerify(connection)
-        return connection
-    }
 }
 
 fun evaluateEnvVariablesInGitRepoURI(gitRepositoryURI: String, environmentVariables: Map<String, String>): String {

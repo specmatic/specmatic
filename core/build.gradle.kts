@@ -29,6 +29,8 @@ dependencies {
     implementation("io.ktor:ktor-network-tls-certificates-jvm:2.3.13")
     implementation("io.ktor:ktor-client-core-jvm:2.3.13")
     implementation("io.ktor:ktor-client-apache-jvm:2.3.13")
+    // The Apache HTTP client requires the JCL logging bridge.
+    runtimeOnly("org.slf4j:jcl-over-slf4j:2.0.20")
     implementation("io.ktor:ktor-server-cors-jvm:2.3.13")
     implementation("io.ktor:ktor-server-double-receive-jvm:2.3.13")
     implementation("io.ktor:ktor-server-content-negotiation-jvm:2.3.13")
@@ -44,17 +46,6 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
-    implementation("org.eclipse.jgit:org.eclipse.jgit:7.4.0.202509020913-r")
-    implementation("org.eclipse.jgit:org.eclipse.jgit.ssh.apache:7.4.0.202509020913-r") {
-        exclude(group = "org.apache.sshd", module = "sshd-osgi")
-        exclude(group = "org.apache.sshd", module = "sshd-sftp")
-    }
-    implementation("org.apache.sshd:sshd-osgi:2.20.1")
-    implementation("org.apache.sshd:sshd-sftp:2.20.1") {
-        // These classes are already bundled in sshd-osgi.
-        exclude(group = "org.apache.sshd", module = "sshd-common")
-        exclude(group = "org.apache.sshd", module = "sshd-core")
-    }
     implementation("com.fasterxml.jackson.core:jackson-core:2.23.1")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
 
