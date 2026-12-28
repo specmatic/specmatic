@@ -103,10 +103,10 @@ data class GitRepo(
         logger.log("Looking for a contract repo checkout at: ${repositoryDirectory.canonicalPath}")
         when {
             !repositoryDirectory.exists() -> {
-                logger.log("Managed contract repository does not exist.")
+                logger.log("Contract repository does not exist.")
             }
             repositoryDirectory.list()?.isEmpty() == true -> {
-                logger.log("Managed contract repository directory is empty.")
+                logger.log("Contract repository directory is empty.")
             }
             else -> {
                 return synchronizeManagedRepository(repositoryDirectory)
@@ -122,7 +122,7 @@ data class GitRepo(
         val isSymbolicLink = Files.isSymbolicLink(reposBaseDir.toPath()) || Files.isSymbolicLink(repositoryDirectory.toPath())
 
         if (!isDirectChild || isSymbolicLink) {
-            throw ContractException("Managed contract repository path must be a direct, non-symlink child of ${reposBaseDir.absolutePath}")
+            throw ContractException("Contract repository path must be a direct, non-symlink child of ${reposBaseDir.absolutePath}")
         }
 
         return repositoryDirectory
@@ -139,7 +139,7 @@ data class GitRepo(
         }
 
         val branchSelection = branchName?.let { "branch '$it'" } ?: "remote default branch '$selectedBranch'"
-        logger.log("Synchronizing managed contract repository at ${repositoryDirectory.absolutePath} using $branchSelection.")
+        logger.log("Synchronizing contract repository at ${repositoryDirectory.absolutePath} using $branchSelection.")
         sourceGit.fetchRemoteBranch(selectedBranch)
 
         try {
@@ -149,20 +149,20 @@ data class GitRepo(
             return recloneManagedRepository(repositoryDirectory, failure)
         }
 
-        logger.log("Successfully synchronized managed contract repository at ${repositoryDirectory.absolutePath} using $branchSelection.")
+        logger.log("Successfully synchronized contract repository at ${repositoryDirectory.absolutePath} using $branchSelection.")
         return repositoryDirectory
     }
 
     private fun recloneManagedRepository(repositoryDirectory: File, originalFailure: Throwable? = null): File {
-        logger.log("Re-cloning managed contract repository at ${repositoryDirectory.absolutePath}.")
+        logger.log("Re-cloning contract repository at ${repositoryDirectory.absolutePath}.")
 
         return try {
             deleteManagedRepository(repositoryDirectory)
             cloneManagedRepository(repositoryDirectory.parentFile).also {
-                logger.log("Managed contract repository re-clone succeeded at ${it.absolutePath}.")
+                logger.log("Contract repository re-clone succeeded at ${it.absolutePath}.")
             }
         } catch (failure: Exception) {
-            val message = "Could not re-clone managed contract repository at ${repositoryDirectory.absolutePath}"
+            val message = "Could not re-clone contract repository at ${repositoryDirectory.absolutePath}"
             val originalFailureDetail = originalFailure?.let { " Original failure: $it." }.orEmpty()
             val exception = ContractException(
                 exceptionCause = failure,
@@ -187,7 +187,7 @@ data class GitRepo(
     private fun cloneManagedRepository(reposBaseDir: File): File {
         reposBaseDir.mkdirs()
         val branchSelection = branchName?.let { "branch '$it'" } ?: "the remote default branch"
-        logger.log("Cloning managed contract repository using $branchSelection.")
+        logger.log("Cloning contract repository using $branchSelection.")
         return clone(reposBaseDir, this, specmaticConfig)
     }
 
@@ -197,7 +197,7 @@ data class GitRepo(
         val gitDirectory = repositoryDirectory.resolve(".git").toPath()
         if (Files.isSymbolicLink(gitDirectory) || !Files.isDirectory(gitDirectory)) {
             throw ContractException(errorMessage = """
-            Cannot establish ownership of managed contract repository at ${repositoryDirectory.absolutePath}.
+            Cannot establish ownership of contract repository at ${repositoryDirectory.absolutePath}.
             It must contain its own .git directory as an ordinary directory.
             """.trimIndent())
         }
@@ -205,7 +205,7 @@ data class GitRepo(
         val actualRoot = File(sourceGit.gitRoot()).canonicalFile
         if (actualRoot != expectedRoot) {
             throw ContractException(errorMessage = """
-            Cannot establish ownership of managed contract repository at ${repositoryDirectory.absolutePath}.
+            Cannot establish ownership of contract repository at ${repositoryDirectory.absolutePath}.
             Git reports repository root ${actualRoot.absolutePath}.
             """.trimIndent())
         }
@@ -213,7 +213,7 @@ data class GitRepo(
         val expectedRemote = evaluateEnvVariablesInGitRepoURI(gitRepositoryURL, System.getenv())
         if (!sourceGit.remoteUrlMatches(expectedRemote, repositoryDirectory.parentFile)) {
             throw ContractException(errorMessage = """
-            Cannot establish ownership of managed contract repository at ${repositoryDirectory.absolutePath}.
+            Cannot establish ownership of contract repository at ${repositoryDirectory.absolutePath}.
             Its origin fetch URL does not match its configured remote.
             """.trimIndent())
         }

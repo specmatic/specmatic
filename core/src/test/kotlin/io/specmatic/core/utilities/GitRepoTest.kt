@@ -106,7 +106,7 @@ class GitRepoTest {
         }
 
         @Test
-        fun `contract path metadata is preserved when loading managed contracts`(@TempDir tempDir: File) {
+        fun `contract path metadata is preserved when loading contracts`(@TempDir tempDir: File) {
             val remote = remoteRepository(tempDir)
             val entry = ContractSourceEntry("contract.txt", baseUrl = "http://example.test", supportingInterface = true)
 
