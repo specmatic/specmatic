@@ -1,0 +1,99 @@
+name: Temporary backward compatibility check 2886
+on:
+  pull_request:
+    branches: [optimise-repo-management]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.head_ref == 'demo/bcc-2886-707440f4' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build CLI from the PR merge commit
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %P'
+          test -z "$(git branch --show-current)"
+          ./gradlew --no-daemon --max-workers=2 :specmatic-executable:unobfuscatedShadowJar
+          jars=(application/build/libs/*-all-unobfuscated.jar)
+          test "${#jars[@]}" = 1
+          java -jar "${jars[0]}" --version
+          echo "JAR=$PWD/${jars[0]}" >> "$GITHUB_ENV"
+      - name: Verify verdicts and Git state
+        shell: bash
+        run: |
+          set -euo pipefail
+          failures=0
+          cd "$(mktemp -d)"
+          export GIT_AUTHOR_NAME=Demo GIT_AUTHOR_EMAIL=demo@example.org
+          export GIT_COMMITTER_NAME=Demo GIT_COMMITTER_EMAIL=demo@example.org
+          git init -q -b main source
+          cd source
+          cat >api.yaml <<'YAML'
+          openapi: 3.0.3
+          info: {title: Orders, version: '1'}
+          paths:
+            /orders:
+              get:
+                responses:
+                  '200': {description: OK}
+          YAML
+          git add api.yaml
+          git commit -qm baseline
+          for change in compatible breaking; do
+            git switch -qc "$change" main
+            if [[ $change == breaking ]]; then
+              sed -i 's|/orders:|/removed:|' api.yaml
+            else
+              sed -i 's/description: OK/description: Orders/' api.yaml
+            fi
+            git commit -qam "$change"
+            git switch -qc "merge-$change" main
+            git merge --no-ff -qm merge "$change"
+          done
+          git switch -q main
+          cd ..
+          check() {
+            local expected=$1 result=0 head
+            head=$(git rev-parse HEAD)
+            java -XX:TieredStopAtLevel=1 -jar "$JAR" backward-compatibility-check --base-branch origin/main --target-path api.yaml >../result 2>&1 || result=$?
+            cat ../result
+            echo "Expected $expected, exit $result"
+            if [[ $(git rev-parse HEAD) != "$head" ]]; then echo "RESTORE FAILED $mode $change"; failures=1; git checkout -q --detach "$head"; fi
+            git diff --exit-code HEAD -- api.yaml
+            case "$expected" in
+              compatible) test "$result" = 0 && grep -F '(COMPATIBLE)' ../result ;;
+              breaking) test "$result" = 1 && grep -F '(INCOMPATIBLE)' ../result ;;
+              missing) test "$result" != 0 && grep -F 'origin/main' ../result ;;
+            esac
+          }
+          for change in compatible breaking; do
+            for mode in local detached shallow; do
+              echo "Testing $mode $change"
+              dir="$change-$mode"
+              if [[ $mode == shallow ]]; then
+                git clone -q --depth=1 --no-tags --single-branch -b "merge-$change" "file://$PWD/source" "$dir"
+              else
+                git clone -q -b "$change" "file://$PWD/source" "$dir"
+              fi
+              cd "$dir"
+              if [[ $mode != local ]]; then git checkout -q --detach "origin/merge-$change"; fi
+              if [[ $mode == shallow ]]; then
+                check missing
+                git fetch -q --depth=1 --no-tags origin +refs/heads/main:refs/remotes/origin/main
+              fi
+              check "$change"
+              if [[ $mode == local ]]; then test "$(git branch --show-current)" = "$change"; else test -z "$(git branch --show-current)"; fi
+              cd ..
+            done
+          done
+          exit "$failures"
