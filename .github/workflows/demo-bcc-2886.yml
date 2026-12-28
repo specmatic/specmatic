@@ -10,11 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -81,7 +81,7 @@ jobs:
               echo "Testing $mode $change"
               dir="$change-$mode"
               if [[ $mode == shallow ]]; then
-                git clone -q --depth=1 --no-tags --single-branch -b "merge-$change" "file://$PWD/source" "$dir"
+                git clone -q --depth=2 --no-tags --single-branch -b "merge-$change" "file://$PWD/source" "$dir"
               else
                 git clone -q -b "$change" "file://$PWD/source" "$dir"
               fi
@@ -97,3 +97,34 @@ jobs:
             done
           done
           exit "$failures"
+      - name: Check the actual detached PR merge checkout and restore uncommitted changes
+        shell: bash
+        run: |
+          git config user.name Demo
+          git config user.email demo@example.org
+          git show -s --pretty=%D HEAD
+          set -euo pipefail
+          head=$(git rev-parse HEAD)
+          spec=core/src/test/resources/openapi/hello.yaml
+          for change in compatible breaking; do
+            if [[ $change == compatible ]]; then
+              sed -i 's/summary: hello world/summary: Greeting/' "$spec"
+            else
+              sed -i 's|/hello/|/greeting/|' "$spec"
+            fi
+            before=$(git hash-object "$spec")
+            code=0
+            java -XX:TieredStopAtLevel=1 -jar "$JAR" backward-compatibility-check --base-branch origin/optimise-repo-management --target-path "$spec" >"$RUNNER_TEMP/actual.log" 2>&1 || code=$?
+            tail -20 "$RUNNER_TEMP/actual.log"
+            test "$(git rev-parse HEAD)" = "$head"
+            test -z "$(git branch --show-current)"
+            test "$(git hash-object "$spec")" = "$before"
+            if [[ $change == compatible ]]; then
+              test "$code" = 0
+              grep -F '(COMPATIBLE)' "$RUNNER_TEMP/actual.log"
+            else
+              test "$code" = 1
+              grep -F '(INCOMPATIBLE)' "$RUNNER_TEMP/actual.log"
+            fi
+            git restore -- "$spec"
+          done
