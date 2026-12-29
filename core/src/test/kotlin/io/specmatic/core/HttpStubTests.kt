@@ -27,10 +27,9 @@ import org.junit.jupiter.api.*
 import org.springframework.http.*
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.util.MultiValueMap
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.web.client.RestClient
 import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.RestTemplate
-import org.springframework.web.client.getForEntity
-import org.springframework.web.client.postForEntity
 import org.w3c.dom.Node
 import java.io.File
 import java.net.URI
@@ -116,7 +115,7 @@ Scenario: JSON API to get account details
             val httpResponse = HttpResponse.jsonResponse("{call-mins-left: 100, sms-messages-left: 200}")
             val response = validateAndRespond(contractGherkinString, httpRequest, httpResponse)
             val jsonResponse = JSONObject(Objects.requireNonNull(response.body))
-            Assertions.assertEquals(200, response.statusCodeValue)
+            Assertions.assertEquals(200, response.statusCode.value())
             Assertions.assertEquals(100, jsonResponse["call-mins-left"])
             Assertions.assertEquals(200, jsonResponse["sms-messages-left"])
         }
@@ -169,7 +168,7 @@ Scenario: JSON API to get account details
         val expectedResponse = HttpResponse.jsonResponse("{call-mins-left: \"(number)\", sms-messages-left: 200}")
         val response = validateAndRespond(queryParamJsonContract, expectedRequest, expectedResponse)
         val jsonResponse = JSONObject(Objects.requireNonNull(response.body))
-        Assertions.assertEquals(200, response.statusCodeValue)
+        Assertions.assertEquals(200, response.statusCode.value())
         assertThat(jsonResponse.get("call-mins-left")).isInstanceOf(Number::class.java)
         Assertions.assertEquals(200, jsonResponse["sms-messages-left"])
     }
@@ -193,7 +192,7 @@ Scenario: JSON API to get account details
         """, expectedRequest, expectedResponse
         )
         val jsonResponse = JSONObject(Objects.requireNonNull(response.body))
-        assertThat(response.statusCodeValue).isEqualTo(200)
+        assertThat(response.statusCode.value()).isEqualTo(200)
         assertThat(jsonResponse.get("call-mins-left")).isInstanceOf(Number::class.java)
         assertThat(jsonResponse["sms-messages-left"]).isEqualTo(200)
         assertThat(response.headers["token"]).contains("test")
@@ -230,7 +229,7 @@ Scenario: JSON API to get account details
         val expectedResponse = HttpResponse.jsonResponse("{\"name\": \"John Doe\"}")
         val response = validateAndRespond(contractGherkin, expectedRequest, expectedResponse)
         val jsonResponse = JSONObject(Objects.requireNonNull(response.body))
-        Assertions.assertEquals(200, response.statusCodeValue)
+        Assertions.assertEquals(200, response.statusCode.value())
         assertThat(jsonResponse["name"]).isInstanceOf(String::class.java)
     }
 
@@ -279,13 +278,15 @@ Scenario: JSON API to get account details
     ): ResponseEntity<String> {
         HttpStub(contractGherkinString, port = testPort()).use { mock ->
             mock.setExpectation(ScenarioStub(httpRequest, httpResponse))
-            val restTemplate = RestTemplate()
-            return restTemplate.exchange(
-                URI.create(httpRequest.getURL("http://localhost:${testPort()}")),
-                HttpMethod.GET,
-                null,
-                String::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            return restClient
+                .method(HttpMethod.GET)
+                .uri(URI.create(httpRequest.getURL("http://localhost:${testPort()}")))
+                .retrieve()
+                .toEntity(String::class.java)
         }
     }
 
@@ -521,9 +522,16 @@ Scenario: JSON API to get account details
             val expectedRequest = HttpRequest().updateMethod("GET").updatePath("/variables")
             val expectedResponse = HttpResponse(200, """{"one": 1, "two": 2}""")
             mock.setExpectation(ScenarioStub(expectedRequest, expectedResponse))
-            val restTemplate = RestTemplate()
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
             try {
-                val response = restTemplate.getForEntity<String>(URI.create("${mock.endPoint}/variables"))
+                val response = restClient
+                .get()
+                    .uri(URI.create("${mock.endPoint}/variables"))
+                    .retrieve()
+                    .toEntity(String::class.java)
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 val responseBody = parsedJSON(response.body ?: "")
                 if (responseBody !is JSONObjectValue) fail("Expected JSONObjectValue")
@@ -601,9 +609,16 @@ Scenario: JSON API to get account details
                 val map: MultiValueMap<String, String> = LinkedMultiValueMap()
                 map.add("Data", "10")
 
-                val request: HttpEntity<MultiValueMap<String, String>> = HttpEntity(map, headers)
+                val response = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(URI.create("${mock.endPoint}/variables"))
+                    .headers { it.addAll(headers) }
+                    .body(map)
+                    .retrieve()
+                    .toEntity(String::class.java)
 
-                val response = RestTemplate().postForEntity<String>(URI.create("${mock.endPoint}/variables"), request)
                 assertThat(response.statusCode.value()).isEqualTo(200)
             } catch (e: HttpClientErrorException) {
                 fail("Threw exception: ${e.localizedMessage}")
@@ -636,9 +651,16 @@ Scenario: JSON API to get account details
                 val headers = HttpHeaders()
                 headers.contentType = MediaType.APPLICATION_JSON
 
-                val request: HttpEntity<String> = HttpEntity("""{"name": "John Doe", "age": 10}""", headers)
+                val response = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(URI.create("${mock.endPoint}/variables"))
+                    .headers { it.addAll(headers) }
+                    .body("""{"name": "John Doe", "age": 10}""")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
-                val response = RestTemplate().postForEntity<String>(URI.create("${mock.endPoint}/variables"), request)
                 assertThat(response.statusCode.value()).isEqualTo(200)
             } catch (e: HttpClientErrorException) {
                 fail("Threw exception: ${e.localizedMessage}")

@@ -19,8 +19,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
-import org.springframework.web.client.RestTemplate
-import org.springframework.web.client.getForEntity
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.web.client.RestClient
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -198,7 +198,13 @@ class HttpStubDelayTest {
                     repeat(4) {
                         executor.submit {
                             try {
-                                RestTemplate().getForEntity<String>(stub.endPoint + "/data")
+                                RestClient.builder()
+                                    .requestFactory(SimpleClientHttpRequestFactory())
+                                    .build()
+                                    .get()
+                                    .uri(stub.endPoint + "/data")
+                                    .retrieve()
+                                    .toEntity(String::class.java)
                             } catch (_: Throwable) {
                                 // expected client-side failure
                             }

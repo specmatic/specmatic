@@ -32,15 +32,13 @@ import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
-import org.springframework.http.RequestEntity
+import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.RestTemplate
-import org.springframework.web.client.getForEntity
-import org.springframework.web.client.postForEntity
+import org.springframework.web.client.RestClient
 import java.io.File
 import java.net.ConnectException
-import java.net.URI
 import java.net.ServerSocket
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.*
@@ -182,7 +180,13 @@ internal class HttpStubTest {
 
         try {
             HttpStub(features = listOf(feature), port = testPort()).use { stub ->
-                val response = RestTemplate().getForEntity<String>(stub.endPoint + "/swagger/v1/swagger.yaml")
+                val response = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .get()
+                    .uri(stub.endPoint + "/swagger/v1/swagger.yaml")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThat(response.headers.contentType?.toString()).contains("application/yaml")
@@ -202,7 +206,13 @@ internal class HttpStubTest {
 
         try {
             HttpStub(features = listOf(feature), port = testPort()).use { stub ->
-                val response = RestTemplate().getForEntity<String>(stub.endPoint + "/swagger/v1/swagger.json")
+                val response = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .get()
+                    .uri(stub.endPoint + "/swagger/v1/swagger.json")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThat(response.headers.contentType?.toString()).contains("application/json")
@@ -332,9 +342,22 @@ internal class HttpStubTest {
         try {
             val (consoleOutput, _) = captureStandardOutput(trim = false) {
                 HttpStub(features = listOf(feature), log = ::consoleLog, port = testPort()).use { stub ->
-                    RestTemplate().getForEntity<String>(stub.endPoint + "/swagger/v1/swagger.yaml")
+                    RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .get()
+                        .uri(stub.endPoint + "/swagger/v1/swagger.yaml")
+                        .retrieve()
+                        .toEntity(String::class.java)
 
-                    val logResponse = RestTemplate().getForEntity<String>(stub.endPoint + "/_specmatic/log")
+                    val logResponse = RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .get()
+                        .uri(stub.endPoint + "/_specmatic/log")
+                        .retrieve()
+                        .toEntity(String::class.java)
+
                     assertThat(logResponse.body).contains("(specification in ${openApiSpec.canonicalPath} was returned)")
                     assertThat(logResponse.body).doesNotContain("\"openapi\"")
                 }
@@ -400,7 +423,13 @@ internal class HttpStubTest {
         val (consoleOutput, _) = captureStandardOutput(trim = false) {
             HttpStub(features = listOf(wsdlFeature), log = ::consoleLog, port = testPort()).use { stub ->
                 val yamlException = Assertions.assertThrows(HttpClientErrorException.Conflict::class.java) {
-                    RestTemplate().getForEntity<String>(stub.endPoint + "/swagger/v1/swagger.yaml")
+                    RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .get()
+                        .uri(stub.endPoint + "/swagger/v1/swagger.yaml")
+                        .retrieve()
+                        .toEntity(String::class.java)
                 }
 
                 assertThat(yamlException.statusCode.value()).isEqualTo(409)
@@ -408,14 +437,25 @@ internal class HttpStubTest {
                 assertThat(yamlException.responseBodyAsString).contains("No OpenAPI specifications are loaded in this mock server")
 
                 val jsonException = Assertions.assertThrows(HttpClientErrorException.Conflict::class.java) {
-                    RestTemplate().getForEntity<String>(stub.endPoint + "/swagger/v1/swagger.json")
+                    RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .get()
+                        .uri(stub.endPoint + "/swagger/v1/swagger.json")
+                        .retrieve()
+                        .toEntity(String::class.java)
                 }
 
                 assertThat(jsonException.statusCode.value()).isEqualTo(409)
                 assertThat(jsonException.responseHeaders?.contentType?.toString()).contains("text/plain")
                 assertThat(jsonException.responseBodyAsString).contains("No OpenAPI specifications are loaded in this mock server")
-
-                val logResponse = RestTemplate().getForEntity<String>(stub.endPoint + "/_specmatic/log")
+                val logResponse = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .get()
+                    .uri(stub.endPoint + "/_specmatic/log")
+                    .retrieve()
+                    .toEntity(String::class.java)
                 assertThat(logResponse.body).contains("409 Conflict")
             }
         }
@@ -439,7 +479,14 @@ Scenario: Square of a number
         val response = HttpResponse(status = 200, body = "100")
 
         HttpStub(gherkin, listOf(ScenarioStub(request, response)), port = testPort()).use { fake ->
-            val postResponse = RestTemplate().postForEntity<String>(fake.endPoint + "/number", "10")
+            val postResponse = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+                .post()
+                .uri(fake.endPoint + "/number")
+                .body("10")
+                .retrieve()
+                .toEntity(String::class.java)
             assertThat(postResponse.body).isEqualTo("100")
         }
     }
@@ -461,11 +508,25 @@ Scenario: Get a number
             val stubSetupURL = "${fake.endPoint}/_specmatic/expectations"
             val headers = HttpHeaders()
             headers.contentType = MediaType.APPLICATION_JSON
-            val stubRequest = RequestEntity(mockData, headers, HttpMethod.POST, URI.create(stubSetupURL))
-            val stubResponse = RestTemplate().postForEntity<String>(stubSetupURL, stubRequest)
-            assertThat(stubResponse.statusCode.value()).isEqualTo(200)
+            val stubResponse = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+                .post()
+                .uri(stubSetupURL)
+                .headers { it.addAll(headers) }
+                .body(mockData)
+                .retrieve()
+                .toEntity(String::class.java)
 
-            val postResponse = RestTemplate().getForEntity<String>(fake.endPoint + "/number")
+            assertThat(stubResponse.statusCode.value()).isEqualTo(200)
+            val postResponse = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+                .get()
+                .uri(fake.endPoint + "/number")
+                .retrieve()
+                .toEntity(String::class.java)
+
             assertThat(postResponse.body).isEqualTo("10")
         }
     }
@@ -490,11 +551,25 @@ Scenario: Multiply a number by 3
             val stubSetupURL = "${fake.endPoint}/_specmatic/expectations"
             val headers = HttpHeaders()
             headers.contentType = MediaType.APPLICATION_JSON
-            val stubRequest = RequestEntity(mockData, headers, HttpMethod.POST, URI.create(stubSetupURL))
-            val stubResponse = RestTemplate().postForEntity<String>(stubSetupURL, stubRequest)
-            assertThat(stubResponse.statusCode.value()).isEqualTo(200)
+            val stubResponse = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+                .post()
+                .uri(stubSetupURL)
+                .headers { it.addAll(headers) }
+                .body(mockData)
+                .retrieve()
+                .toEntity(String::class.java)
 
-            val postResponse = RestTemplate().getForEntity<String>(fake.endPoint + "/multiply/5")
+            assertThat(stubResponse.statusCode.value()).isEqualTo(200)
+            val postResponse = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+                .get()
+                .uri(fake.endPoint + "/multiply/5")
+                .retrieve()
+                .toEntity(String::class.java)
+
             assertThat(postResponse.body).isEqualTo("15")
         }
     }
@@ -529,11 +604,25 @@ Scenario: Get a number
         val headers = HttpHeaders()
         headers.contentType = MediaType.APPLICATION_JSON
 
-        val stubRequest = RequestEntity(mockData, headers, HttpMethod.POST, URI.create(stubSetupURL))
-        val stubResponse = RestTemplate().postForEntity<String>(stubSetupURL, stubRequest)
-        assertThat(stubResponse.statusCode.value()).isEqualTo(200)
+        val stubResponse = RestClient.builder()
+            .requestFactory(SimpleClientHttpRequestFactory())
+            .build()
+            .post()
+            .uri(stubSetupURL)
+            .headers { it.addAll(headers) }
+            .body(mockData)
+            .retrieve()
+            .toEntity(String::class.java)
 
-        val postResponse = RestTemplate().getForEntity<String>(fake.endPoint + "/number")
+        assertThat(stubResponse.statusCode.value()).isEqualTo(200)
+        val postResponse = RestClient.builder()
+            .requestFactory(SimpleClientHttpRequestFactory())
+            .build()
+            .get()
+            .uri(fake.endPoint + "/number")
+            .retrieve()
+            .toEntity(String::class.java)
+
         assertThat(postResponse.body).isEqualTo(output)
     }
 
@@ -584,7 +673,15 @@ And response-body (string)
 
         HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
             val postResponse =
-                RestTemplate().postForEntity<String>(fake.endPoint + "/date", "2020-04-12T00:00:00+05:00")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/date")
+                    .body("2020-04-12T00:00:00+05:00")
+                    .retrieve()
+                    .toEntity(String::class.java)
+
             assertThat(postResponse.statusCode.value()).isEqualTo(200)
             assertThat(postResponse.body).isEqualTo("done")
         }
@@ -633,7 +730,15 @@ And response-body (string)
         try {
             HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
                 val postResponse =
-                    RestTemplate().postForEntity<String>(fake.endPoint + "/date", """2020-04-12T00:00:00""")
+                    RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .post()
+                        .uri(fake.endPoint + "/date")
+                        .body("""2020-04-12T00:00:00""")
+                        .retrieve()
+                        .toEntity(String::class.java)
+
                 assertThat(postResponse.statusCode.value()).isEqualTo(200)
                 assertThat(postResponse.body).isEqualTo("done")
             }
@@ -672,11 +777,26 @@ And response-body (string)
 }""".trimIndent()
 
                 val stubResponse =
-                    RestTemplate().postForEntity<String>(fake.endPoint + "/_specmatic/expectations", expectation)
+                    RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .post()
+                        .uri(fake.endPoint + "/_specmatic/expectations")
+                        .body(expectation)
+                        .retrieve()
+                        .toEntity(String::class.java)
+
                 assertThat(stubResponse.statusCode.value()).isEqualTo(200)
 
                 val duration = measureTime {
-                    val postResponse = RestTemplate().getForEntity<String>(URI.create(fake.endPoint + "/data"))
+                    val postResponse = RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .get()
+                        .uri(URI.create(fake.endPoint + "/data"))
+                        .retrieve()
+                        .toEntity(String::class.java)
+
                     assertThat(postResponse.statusCode.value()).isEqualTo(200)
                     assertThat(postResponse.body).isEqualTo("123")
                 }
@@ -719,7 +839,15 @@ And response-body (string)
 }""".trimIndent()
 
                 val stubResponse =
-                    RestTemplate().postForEntity<String>(fake.endPoint + "/_specmatic/expectations", expectation)
+                    RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .post()
+                        .uri(fake.endPoint + "/_specmatic/expectations")
+                        .body(expectation)
+                        .retrieve()
+                        .toEntity(String::class.java)
+
                 assertThat(stubResponse.statusCode.value()).isEqualTo(200)
 
                 data class TimedResponse(val id: Int, val duration: Long, val body: String)
@@ -732,7 +860,14 @@ And response-body (string)
 
                         val duration = measureTime {
                             val postResponse =
-                                RestTemplate().getForEntity<String>(URI.create(fake.endPoint + "/data/${it}"))
+                                RestClient.builder()
+                                    .requestFactory(SimpleClientHttpRequestFactory())
+                                    .build()
+                                    .get()
+                                    .uri(URI.create(fake.endPoint + "/data/${it}"))
+                                    .retrieve()
+                                    .toEntity(String::class.java)
+
                             assertThat(postResponse.statusCode.value()).isEqualTo(200)
                             response = postResponse.body ?: ""
                         }
@@ -3214,7 +3349,14 @@ Then status 200
             val mock = ScenarioStub(request, HttpResponse.OK)
 
             val postResponse = HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data>10</data>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data>10</data>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
 
             assertThat(postResponse.statusCode.value()).isEqualTo(200)
@@ -3233,7 +3375,14 @@ Then status 200
             val mock = ScenarioStub(request, HttpResponse.OK)
 
             val postResponse = HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data>10</data>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data>10</data>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
 
             assertThat(postResponse.statusCode.value()).isEqualTo(200)
@@ -3252,7 +3401,14 @@ Then status 200
             val mock = ScenarioStub(request, HttpResponse.OK)
 
             val postResponse = HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data>10</data>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data>10</data>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
 
             assertThat(postResponse.statusCode.value()).isEqualTo(200)
@@ -3273,14 +3429,28 @@ And response-body (number)
             val mock = ScenarioStub(request, HttpResponse.ok(NumberValue(expectedNumber)))
 
             HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data>10</data>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data>10</data>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }.let { postResponse ->
                 assertThat(postResponse.statusCode.value()).isEqualTo(200)
                 assertThat(postResponse.body?.toString()?.toInt() == expectedNumber)
             }
 
             HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data>20</data>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data>20</data>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }.let { postResponse ->
                 assertThat(postResponse.statusCode.value()).isEqualTo(200)
                 assertThat(postResponse.body?.toString()?.toInt() != expectedNumber)
@@ -3300,7 +3470,14 @@ Then status 200
             val mock = ScenarioStub(request, HttpResponse.OK)
 
             val postResponse = HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data></data>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data></data>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
 
             assertThat(postResponse.statusCode.value()).isEqualTo(200)
@@ -3319,7 +3496,14 @@ Then status 200
             val mock = ScenarioStub(request, HttpResponse.OK)
 
             val postResponse = HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data/>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data/>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
 
             assertThat(postResponse.statusCode.value()).isEqualTo(200)
@@ -3338,7 +3522,14 @@ Then status 200
             val mock = ScenarioStub(request, HttpResponse.OK)
 
             val postResponse = HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data number="10"/>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data number="10"/>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
 
             assertThat(postResponse.statusCode.value()).isEqualTo(200)
@@ -3357,7 +3548,14 @@ Then status 200
             val mock = ScenarioStub(request, HttpResponse.OK)
 
             val postResponse = HttpStub(gherkin, listOf(mock), port = testPort()).use { fake ->
-                RestTemplate().postForEntity<String>(fake.endPoint + "/number", """<data number="10"/>""")
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/number")
+                    .body("""<data number="10"/>""")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
 
             assertThat(postResponse.statusCode.value()).isEqualTo(200)

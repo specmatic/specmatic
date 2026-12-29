@@ -8,7 +8,8 @@ import io.specmatic.reporter.model.SpecType
 import io.specmatic.stub.report.StubEndpoint
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.springframework.web.client.RestTemplate
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.web.client.RestClient
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -274,7 +275,13 @@ paths:
             val endpoint = stub.endPoint
             val threads = List(10) {
                 thread {
-                    RestTemplate().getForEntity("$endpoint/hello", String::class.java)
+                    RestClient.builder()
+                        .requestFactory(SimpleClientHttpRequestFactory())
+                        .build()
+                        .get()
+                        .uri("$endpoint/hello")
+                        .retrieve()
+                        .toEntity(String::class.java)
                 }
             }
 

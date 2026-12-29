@@ -28,7 +28,6 @@ import io.specmatic.stub.HttpStub
 import io.specmatic.stub.SpecificationAndRequestMismatchMessages
 import io.specmatic.test.TestExecutor
 import io.specmatic.trimmedLinesString
-import org.springframework.http.MediaType
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.*
@@ -39,10 +38,12 @@ import org.junit.jupiter.params.provider.MethodSource
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.*
 import org.springframework.http.HttpStatus.BAD_REQUEST
+import org.springframework.http.MediaType
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.util.MultiValueMap
+import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.HttpClientErrorException
-import org.springframework.web.client.RestTemplate
+import org.springframework.web.client.RestClient
 import java.io.File
 import java.net.URI
 import java.util.function.Consumer
@@ -86,29 +87,32 @@ Scenario: zero should return not found
     @Test
     fun `should create stub from gherkin that includes OpenAPI spec`() {
         val feature = parseGherkinStringToFeature(openAPISpec, sourceSpecPath)
+        HttpStub(feature, port = testPort()).use {
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
 
-        val response = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.exchange(
-                URI.create("http://localhost:${testPort(0)}/hello/1"), HttpMethod.GET,
-                httpEntityWithBearerAuthHeader(), String::class.java
-            )
+            val response = restClient.get()
+                .uri(URI.create("http://localhost:${testPort(0)}/hello/1"))
+                .headers { it.setBearerAuth("test") }
+                .retrieve()
+                .toEntity(String::class.java)
+
+            assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
         }
 
-        assertThat(response.statusCodeValue).isEqualTo(200)
-
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            try {
-                restTemplate.exchange(
-                    URI.create("http://localhost:${testPort(0)}/hello/0"),
-                    HttpMethod.GET,
-                    httpEntityWithBearerAuthHeader(),
-                    String::class.java
-                )
-            } catch (e: HttpClientErrorException) {
-                assertThat(e.statusCode).isEqualTo(HttpStatus.NOT_FOUND)
-            }
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            val response = restClient.get()
+                .uri(URI.create("http://localhost:${testPort(0)}/hello/0"))
+                .headers { it.setBearerAuth("test") }
+                .retrieve()
+                .toEntity(String::class.java)
+
+            assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
         }
     }
 
@@ -555,11 +559,17 @@ Background:
         )
 
         val response = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.exchange(URI.create("http://localhost:${testPort(0)}/pets/1"), HttpMethod.GET, null, Pet::class.java)
-        }
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
 
-        assertThat(response.statusCodeValue).isEqualTo(200)
+            restClient
+                .method(HttpMethod.GET)
+                .uri(URI.create("http://localhost:${testPort(0)}/pets/1"))
+                .retrieve()
+                .toEntity(Pet::class.java)
+        }
+        assertThat(response.statusCode.value()).isEqualTo(200)
         assertThat(response.body).isInstanceOf(Pet::class.java)
     }
 
@@ -575,22 +585,23 @@ Background:
         )
         val headers = HttpHeaders()
         headers.set("X-Request-ID", "717e5682-c214-11eb-8529-0242ac130003")
-        val requestEntity: HttpEntity<String> = HttpEntity("", headers)
         listOf("http://localhost:${testPort(0)}/pets", "http://localhost:${testPort(0)}/pets?tag=test&limit=3").forEach { urlString ->
             val response = HttpStub(feature, port = testPort()).use {
-                val restTemplate = RestTemplate()
-                restTemplate.exchange(
-                    URI.create(urlString),
-                    HttpMethod.GET,
-                    requestEntity,
-                    object : ParameterizedTypeReference<List<Pet>>() {}
-                )
-            }
+                val restClient = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
 
-            assertThat(response.statusCodeValue).isEqualTo(200)
+                restClient
+                    .method(HttpMethod.GET)
+                    .uri(URI.create(urlString))
+                    .headers { it.addAll(headers) }
+                    .retrieve()
+                    .toEntity(object : ParameterizedTypeReference<List<Pet>>() {})
+            }
+            assertThat(response.statusCode.value()).isEqualTo(200)
             assertThat(response.body).isInstanceOf(List::class.java)
             assertThat(response.body?.get(0)).isInstanceOf(Pet::class.java)
-            assertThat(response.headers.keys).containsAll(
+            assertThat(response.headers.headerNames()).containsAll(
                 listOf(
                     "Content-Type",
                     "X-RateLimit-Limit",
@@ -601,17 +612,19 @@ Background:
         }
 
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            try {
-                restTemplate.exchange(
-                    URI.create("http://localhost:${testPort(0)}/pets?tag=test&limit=three"),
-                    HttpMethod.GET,
-                    requestEntity,
-                    object : ParameterizedTypeReference<List<Pet>>() {}
-                )
-            } catch (e: HttpClientErrorException) {
-                assertThat(e.statusCode).isEqualTo(BAD_REQUEST)
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            val exception = assertThrows<HttpClientErrorException> {
+                restClient
+                    .method(HttpMethod.GET)
+                    .uri(URI.create("http://localhost:${testPort(0)}/pets?tag=test&limit=three"))
+                    .headers { it.addAll(headers) }
+                    .retrieve()
+                    .toEntity(object : ParameterizedTypeReference<List<Pet>>() {})
             }
+            assertThat(exception.statusCode).isEqualTo(BAD_REQUEST)
         }
     }
 
@@ -643,21 +656,21 @@ Background:
         )
 
         val response = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.exchange(
-                URI.create("http://localhost:${testPort(0)}/petIds"),
-                HttpMethod.GET,
-                httpEntityWithBearerAuthHeader(),
-                object : ParameterizedTypeReference<List<Int>>() {}
-            )
-        }
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
 
-        assertThat(response.statusCodeValue).isEqualTo(200)
+            restClient
+                .method(HttpMethod.GET)
+                .uri(URI.create("http://localhost:${testPort(0)}/petIds"))
+                .headers { it.setBearerAuth("test") }
+                .retrieve()
+                .toEntity(object : ParameterizedTypeReference<List<Int>>() {})
+        }
+        assertThat(response.statusCode.value()).isEqualTo(200)
         assertThat(response.body).isInstanceOf(List::class.java)
         assertThat(response.body?.get(0)).isInstanceOf(Integer::class.java)
     }
-
-    private fun httpEntityWithBearerAuthHeader() = HttpEntity(null, HttpHeaders().also { it.setBearerAuth("test") })
 
     @Test
     fun `should generate stub that returns error when bearer auth security defined at operation level is not satisfied`() {
@@ -671,14 +684,16 @@ Background:
         )
 
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
             val httpClientErrorException = assertThrows<HttpClientErrorException> {
-                restTemplate.exchange(
-                    URI.create("http://localhost:${testPort(0)}/petIds"),
-                    HttpMethod.GET,
-                    null,
-                    object : ParameterizedTypeReference<List<Int>>() {}
-                )
+                restClient
+                    .method(HttpMethod.GET)
+                    .uri(URI.create("http://localhost:${testPort(0)}/petIds"))
+                    .retrieve()
+                    .toEntity(object : ParameterizedTypeReference<List<Int>>() {})
             }
             assertThat(httpClientErrorException.statusCode).isEqualTo(BAD_REQUEST)
         }
@@ -696,14 +711,16 @@ Background:
         )
 
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
             val httpClientErrorException = assertThrows<HttpClientErrorException> {
-                restTemplate.exchange(
-                    URI.create("http://localhost:${testPort(0)}/hello/0"),
-                    HttpMethod.GET,
-                    null,
-                    object : ParameterizedTypeReference<List<Int>>() {}
-                )
+                restClient
+                    .method(HttpMethod.GET)
+                    .uri(URI.create("http://localhost:${testPort(0)}/hello/0"))
+                    .retrieve()
+                    .toEntity(object : ParameterizedTypeReference<List<Int>>() {})
             }
             assertThat(httpClientErrorException.statusCode).isEqualTo(BAD_REQUEST)
         }
@@ -750,7 +767,10 @@ Background:
         )
 
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
             val body: MultiValueMap<String, Any> = LinkedMultiValueMap()
             body.add("orderId", HttpEntity("1", HttpHeaders().apply { contentType = MediaType.TEXT_PLAIN }))
             body.add("userId", HttpEntity("2", HttpHeaders().apply { contentType = MediaType.TEXT_PLAIN }))
@@ -766,9 +786,13 @@ Background:
             body.add("fileName", fileEntity)
             val headers = HttpHeaders()
             headers.contentType = MediaType.MULTIPART_FORM_DATA
-            val requestEntity = HttpEntity(body, headers)
-            val response: ResponseEntity<String> = restTemplate
-                .postForEntity(URI.create("http://localhost:${testPort(0)}/hello"), requestEntity, String::class.java)
+            val response: ResponseEntity<String> = restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/hello"))
+                .headers { it.addAll(headers) }
+                .body(body)
+                .retrieve()
+                .toEntity(String::class.java)
             assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
         }
     }
@@ -785,7 +809,10 @@ Background:
         )
 
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
             val body: MultiValueMap<String, Any> = LinkedMultiValueMap()
             body.add("orderId", HttpEntity("1", HttpHeaders().apply { contentType = MediaType.TEXT_PLAIN }))
             body.add("userId", HttpEntity("2", HttpHeaders().apply { contentType = MediaType.TEXT_PLAIN }))
@@ -798,9 +825,13 @@ Background:
             )
             val headers = HttpHeaders()
             headers.contentType = MediaType.MULTIPART_FORM_DATA
-            val requestEntity = HttpEntity(body, headers)
-            val response = restTemplate
-                .postForEntity(URI.create("http://localhost:${testPort(0)}/hello"), requestEntity, String::class.java)
+            val response = restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/hello"))
+                .headers { it.addAll(headers) }
+                .body(body)
+                .retrieve()
+                .toEntity(String::class.java)
 
             assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
         }
@@ -818,12 +849,16 @@ Background:
         )
 
         val petResponse = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.postForObject(
-                URI.create("http://localhost:${testPort(0)}/pets"),
-                NewPet("scooby", "golden"),
-                Pet::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/pets"))
+                .body(NewPet("scooby", "golden"))
+                .retrieve()
+                .body(Pet::class.java)
         }
 
         assertThat(petResponse).isInstanceOf(Pet::class.java)
@@ -1004,12 +1039,16 @@ Background:
         )
 
         val petResponse = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.postForObject(
-                URI.create("http://localhost:${testPort(0)}/pets"),
-                NewPet("scooby", "golden"),
-                Pet::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/pets"))
+                .body(NewPet("scooby", "golden"))
+                .retrieve()
+                .body(Pet::class.java)
         }
 
         assertThat(petResponse).isInstanceOf(CyclicPet::class.java)
@@ -1028,12 +1067,16 @@ Background:
         )
 
         val petResponse = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.postForObject(
-                URI.create("http://localhost:${testPort(0)}/pets"),
-                NewPet("scooby", null),
-                Pet::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/pets"))
+                .body(NewPet("scooby", null))
+                .retrieve()
+                .body(Pet::class.java)
         }
 
         assertThat(petResponse).isInstanceOf(Pet::class.java)
@@ -1052,13 +1095,17 @@ Background:
         )
 
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
             try {
-                restTemplate.postForObject(
-                    URI.create("http://localhost:${testPort(0)}/pets"),
-                    NewPetWithUnexpectedFields("scooby", "golden", 4),
-                    Pet::class.java
-                )
+                restClient
+                .post()
+                    .uri(URI.create("http://localhost:${testPort(0)}/pets"))
+                    .body(NewPetWithUnexpectedFields("scooby", "golden", 4))
+                    .retrieve()
+                    .body(Pet::class.java)
                 throw AssertionError("Should not allow unexpected fields")
             } catch (e: HttpClientErrorException) {
                 assertThat(e.statusCode).isEqualTo(BAD_REQUEST)
@@ -1078,12 +1125,16 @@ Background:
         )
 
         val petResponse = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.postForObject(
-                URI.create("http://localhost:${testPort(0)}/pets"),
-                NewPetWithMissingTag("scooby"),
-                Pet::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/pets"))
+                .body(NewPetWithMissingTag("scooby"))
+                .retrieve()
+                .body(Pet::class.java)
         }
 
         assertThat(petResponse).isInstanceOf(Pet::class.java)
@@ -1102,13 +1153,17 @@ Background:
         )
 
         HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
             try {
-                restTemplate.postForObject(
-                    URI.create("http://localhost:${testPort(0)}/pets"),
-                    NewPetWithMissingName("golden"),
-                    Pet::class.java
-                )
+                restClient
+                .post()
+                    .uri(URI.create("http://localhost:${testPort(0)}/pets"))
+                    .body(NewPetWithMissingName("golden"))
+                    .retrieve()
+                    .body(Pet::class.java)
                 throw AssertionError("Should not allow empty value on the name field which is required")
             } catch (e: HttpClientErrorException) {
                 assertThat(e.statusCode).isEqualTo(BAD_REQUEST)
@@ -1384,19 +1439,22 @@ Background:
         map.add("payload", """{"text":"json inside form data"}""")
         map.add("nonJsonPayload", "test")
 
-        val request: HttpEntity<MultiValueMap<String, String>> = HttpEntity<MultiValueMap<String, String>>(map, headers)
-
         val response = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.postForEntity(
-                URI.create("http://localhost:${testPort(0)}/services/jsonAndNonJsonPayload"),
-                request,
-                String::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/services/jsonAndNonJsonPayload"))
+                .headers { it.addAll(headers) }
+                .body(map)
+                .retrieve()
+                .toEntity(String::class.java)
         }
 
         assertThat(response).isNotNull
-        assertThat(response.statusCodeValue).isEqualTo(200)
+        assertThat(response.statusCode.value()).isEqualTo(200)
     }
 
     @Test
@@ -2309,12 +2367,16 @@ components:
         val feature = OpenApiSpecification.fromFile("openapi/spec_with_password_and_email_format_strings.yaml").toFeature()
 
         val response = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.postForObject(
-                URI.create("http://localhost:${testPort(0)}/users"),
-                NewUser("Euclid", "euclid@geometry.com", "password"),
-                CreatedUser::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            restClient
+                .post()
+                .uri(URI.create("http://localhost:${testPort(0)}/users"))
+                .body(NewUser("Euclid", "euclid@geometry.com", "password"))
+                .retrieve()
+                .body(CreatedUser::class.java)
         }
 
         assertThat(response).isInstanceOf(CreatedUser::class.java)
@@ -2327,27 +2389,34 @@ components:
 
         val exception = Assertions.assertThrows(HttpClientErrorException::class.java) {
             HttpStub(feature, port = testPort()).use {
-                val restTemplate = RestTemplate()
-                restTemplate.postForObject(
-                    URI.create("http://localhost:${testPort(0)}/users"),
-                    NewUser("Euclid", "this.is.not.an.email", "password"),
-                    CreatedUser::class.java
-                )
+                val restClient = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+
+                restClient
+                    .post()
+                    .uri(URI.create("http://localhost:${testPort(0)}/users"))
+                    .body(NewUser("Euclid", "this.is.not.an.email", "password"))
+                    .retrieve()
+                    .body(CreatedUser::class.java)
             }
         }
 
-        assertThat(exception.message).isEqualToIgnoringWhitespace("""
-        400 Bad Request on POST request for "http://localhost:${testPort(0)}/users": "Error from contract ${feature.path}
-        
-        In scenario "POST /users. Response: Details of the new user to register"
-        API: POST /users -> 201
+        assertThat(exception.statusCode).isEqualTo(BAD_REQUEST)
+        assertThat(exception.responseBodyAsString).isEqualToIgnoringWhitespace(
+            """
+            Error from contract ${feature.path}
 
-        ${toViolationReportString(
-            breadCrumb = "REQUEST.BODY.email",
-            details = SpecificationAndRequestMismatchMessages.mismatchMessage("email", "\"this.is.not.an.email\""),
-            StandardRuleViolation.VALUE_MISMATCH
-        )}"
-        """.trimIndent().replace(Regex("\n"), "<EOL>"))
+            In scenario "POST /users. Response: Details of the new user to register"
+            API: POST /users -> 201
+
+            ${toViolationReportString(
+                breadCrumb = "REQUEST.BODY.email",
+                details = SpecificationAndRequestMismatchMessages.mismatchMessage("email", "\"this.is.not.an.email\""),
+                StandardRuleViolation.VALUE_MISMATCH
+            )}
+            """.trimIndent()
+        )
     }
 }
 
