@@ -13,7 +13,7 @@ dependencies {
     }
 
     implementation("joda-time:joda-time:2.15.1")
-    implementation("net.minidev:json-smart:2.6.0")
+    implementation("net.minidev:json-smart:2.6.1")
 
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("com.arakelian:java-jq:2.0.0")
@@ -54,8 +54,10 @@ dependencies {
     implementation("io.ktor:ktor-client-cio-jvm:2.3.13")
     implementation("io.swagger.parser.v3:swagger-parser:${project.property("swaggerParserVersion")}")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
-    implementation("io.modelcontextprotocol.sdk:mcp-core:1.1.3")
-    implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:1.1.3")
+    implementation("io.modelcontextprotocol.sdk:mcp-core:1.1.4")
+    implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:1.1.4")
+    // MCP 1.1.4 still requests Reactor 3.7.0. Publish the patched version to Maven consumers.
+    implementation("io.projectreactor:reactor-core:3.8.10")
 
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
 

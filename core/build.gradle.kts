@@ -8,16 +8,18 @@ plugins {
 dependencies {
     // Being explicitly added due a HIGH vulnerability GHSA-rwm7-x88c-3g2p, being pulled transitively
     // Remove and upgrade io.ktor:ktor-server-netty-jvm:2.3.13 once it has been updated
-    implementation("io.netty:netty-transport-native-epoll:4.2.19.Final")
-    implementation("io.netty:netty-codec-http:4.2.19.Final")
-    implementation("io.netty:netty-codec-http2:4.2.19.Final")
-    implementation("io.netty:netty-handler:4.2.19.Final")
+    val nettyVersion = "4.2.22.Final"
+    implementation("io.netty:netty-transport-native-epoll:$nettyVersion")
+    implementation("io.netty:netty-transport-native-kqueue:$nettyVersion")
+    implementation("io.netty:netty-codec-http:$nettyVersion")
+    implementation("io.netty:netty-codec-http2:$nettyVersion")
+    implementation("io.netty:netty-handler:$nettyVersion")
     implementation("io.specmatic.build-reporter:specmatic-reporter-min:${project.property("specmaticReporterVersion")}") {
         exclude(group = "commons-logging", module = "commons-logging")
         exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
     }
     implementation("joda-time:joda-time:2.15.1")
-    implementation("net.minidev:json-smart:2.6.0")
+    implementation("net.minidev:json-smart:2.6.1")
 
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("org.apache.commons:commons-lang3:3.22.0")
@@ -63,13 +65,15 @@ dependencies {
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
 
     implementation("io.swagger.parser.v3:swagger-parser:${project.property("swaggerParserVersion")}")
+    // Swagger Parser pulls in Rhino 1.7.7.2 through its legacy converter.
+    implementation("org.mozilla:rhino:1.7.15.1")
 
     implementation("dk.brics:automaton:1.12-4")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.5")
     testImplementation("org.assertj:assertj-core:3.27.7")
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
     testImplementation("org.springframework:spring-web:6.2.18")
     testImplementation("io.mockk:mockk-jvm:1.14.13")
     testImplementation("org.assertj:assertj-core:3.27.7")
