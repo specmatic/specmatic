@@ -84,6 +84,15 @@ internal class GzipMockRequestTest {
     }
 
     @Test
+    fun `concatenated gzip members are decoded as one request body`() {
+        withMock("application/json") { stub ->
+            val compressed = gzip("{\"name\":") + gzip("\"Jane\"}")
+            val response = sendGzip(stub, "application/json", compressed)
+            assertThat(response.statusCode()).withFailMessage(response.body()).isEqualTo(204)
+        }
+    }
+
+    @Test
     fun `gzip encoded form fields match their request schema`() {
         val contentType = "application/x-www-form-urlencoded"
         withMock(contentType) { stub ->
@@ -121,6 +130,39 @@ internal class GzipMockRequestTest {
         withMock("multipart/form-data", multipartSchema) { stub ->
             val response = sendGzip(stub, "multipart/form-data; boundary=mock-boundary", gzip(multipart))
             assertThat(response.statusCode()).withFailMessage(response.body()).isEqualTo(204)
+        }
+    }
+
+    @Test
+    fun `corrupt gzip trailer after multipart closing boundary is rejected`() {
+        val multipart = listOf(
+            "--mock-boundary",
+            "Content-Disposition: form-data; name=\"name\"",
+            "",
+            "Jane",
+            "--mock-boundary",
+            "Content-Disposition: form-data; name=\"file\"; filename=\"report.bin\"",
+            "Content-Type: application/octet-stream",
+            "",
+            "report contents",
+            "--mock-boundary--",
+            ""
+        ).joinToString("\r\n")
+
+        val compressed = gzip(multipart).also { it[it.size - 8] = (it[it.size - 8].toInt() xor 1).toByte() }
+        withMock("multipart/form-data", """
+        type: object
+        required: [name, file]
+        properties:
+          name:
+            type: string
+          file:
+            type: string
+            format: binary
+        """.trimIndent()) { stub ->
+            val response = sendGzip(stub, "multipart/form-data; boundary=mock-boundary", compressed)
+            assertThat(response.statusCode()).isEqualTo(400)
+            assertThat(response.body()).isEqualTo("Could not parse request")
         }
     }
 

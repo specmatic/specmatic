@@ -6,14 +6,6 @@ plugins {
 }
 
 dependencies {
-    // Being explicitly added due a HIGH vulnerability GHSA-rwm7-x88c-3g2p, being pulled transitively
-    // Remove and upgrade io.ktor:ktor-server-netty-jvm:2.3.13 once it has been updated
-    val nettyVersion = "4.2.22.Final"
-    implementation("io.netty:netty-transport-native-epoll:$nettyVersion")
-    implementation("io.netty:netty-transport-native-kqueue:$nettyVersion")
-    implementation("io.netty:netty-codec-http:$nettyVersion")
-    implementation("io.netty:netty-codec-http2:$nettyVersion")
-    implementation("io.netty:netty-handler:$nettyVersion")
     implementation("io.specmatic.build-reporter:specmatic-reporter-min:${project.property("specmaticReporterVersion")}") {
         exclude(group = "commons-logging", module = "commons-logging")
         exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
@@ -24,22 +16,15 @@ dependencies {
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("org.apache.commons:commons-lang3:3.22.0")
     implementation("io.cucumber:gherkin:33.0.0")
-    implementation("io.ktor:ktor-server-netty-jvm:2.3.13") {
-        exclude(group = "io.netty", module = "netty-handler")
-    }
-    implementation("io.ktor:ktor-server-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-network-tls-certificates-jvm:2.3.13")
-    implementation("io.ktor:ktor-client-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-client-apache-jvm:2.3.13")
-    // The Apache HTTP client requires the JCL logging bridge.
-    runtimeOnly("org.slf4j:jcl-over-slf4j:2.0.20")
-    implementation("io.ktor:ktor-server-cors-jvm:2.3.13")
-    implementation("io.ktor:ktor-server-double-receive-jvm:2.3.13")
-    implementation("io.ktor:ktor-server-content-negotiation-jvm:2.3.13")
-    implementation("io.ktor:ktor-serialization-jackson-jvm:2.3.13") {
-        exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
-        exclude(group = "com.fasterxml.jackson.module", module = "jackson-module-kotlin")
-    }
+    implementation("io.ktor:ktor-server-netty-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-server-core-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-network-tls-certificates-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-client-core-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-client-apache-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-server-cors-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-server-double-receive-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-server-content-negotiation-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-serialization-jackson-jvm:${project.property("ktorVersion")}")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
     implementation("com.jayway.jsonpath:json-path:2.10.0")
 
@@ -68,7 +53,7 @@ dependencies {
     testImplementation("org.springframework:spring-web:7.1.1")
     testImplementation("io.mockk:mockk-jvm:1.14.13")
     testImplementation("org.assertj:assertj-core:3.27.7")
-    testImplementation("io.ktor:ktor-client-mock-jvm:2.3.13")
+    testImplementation("io.ktor:ktor-client-mock-jvm:${project.property("ktorVersion")}")
     implementation("org.junit.platform:junit-platform-launcher:1.14.5")
 }
 

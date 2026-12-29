@@ -24,12 +24,56 @@ import io.specmatic.test.ktorHeadersToInternalHeaders
 import io.specmatic.test.targetServer
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicBoolean
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
 
 class HttpClientTest {
+    @Test
+    fun `client preserves encoded target explicit headers and request body bytes`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        var rawPath: String? = null
+        var rawQuery: String? = null
+        var receivedHeader: String? = null
+        var receivedBody: ByteArray? = null
+
+        server.createContext("/") { exchange ->
+            rawPath = exchange.requestURI.rawPath
+            rawQuery = exchange.requestURI.rawQuery
+            receivedHeader = exchange.requestHeaders.getFirst("X-Explicit")
+            receivedBody = exchange.requestBody.use { it.readBytes() }
+
+            val response = "ok".toByteArray()
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+
+        server.start()
+        try {
+            val request = HttpRequest(
+                method = "POST",
+                body = StringValue("héllo"),
+                path = "/encoded/a%2Fb+ c/é/%25",
+                headers = mapOf("X-Explicit" to "kept"),
+                queryParams = QueryParameters(listOf("empty" to "", "repeat" to "one", "repeat" to "two", "plus" to "a+b", "space" to "a b", "unicode" to "é")),
+            )
+
+            val response = HttpClient("http://127.0.0.1:${server.address.port}").use { it.execute(request) }
+            assertThat(response.status).isEqualTo(200)
+            assertThat(receivedHeader).isEqualTo("kept")
+            assertThat(rawPath).isEqualTo("/encoded/a%252Fb%2B%20c/%C3%A9/%2525")
+            assertThat(receivedBody).isEqualTo("héllo".toByteArray(Charsets.UTF_8))
+            assertThat(rawQuery).isEqualTo("empty=&repeat=one&repeat=two&plus=a%2Bb&space=a+b&unicode=%C3%A9")
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test
     fun `should append mTLS marker to target server when mtls was negotiated`() {
         val target = targetServer("https://localhost:9443", mtlsNegotiated = true)
@@ -131,6 +175,80 @@ class HttpClientTest {
         val ktorHeaders = internalHeadersToKtorHeaders(internalHeaders)
         assertThat(ktorHeaders[HttpHeaders.SetCookie]).containsExactly("a=1; Path=/", "b=2; HttpOnly")
         assertThat(ktorHeaders[HttpHeaders.ContentType]).containsExactly("application/json")
+    }
+
+    @Test
+    fun `response mapping preserves absent and empty bodies and suppresses bodies for HEAD 204 and 304`() {
+        val port = ServerSocket(0).use { it.localPort }
+        val server = embeddedServer(Netty, port = port, host = "127.0.0.1") {
+            routing {
+                get("/absent") { respondToKtorHttpResponse(call, HttpResponse(status = 200, body = NoBodyValue)) }
+                get("/empty") { respondToKtorHttpResponse(call, HttpResponse(status = 200, body = StringValue(""))) }
+                head("/head") { respondToKtorHttpResponse(call, HttpResponse(status = 200, body = StringValue("payload"))) }
+                get("/204") { respondToKtorHttpResponse(call, HttpResponse(status = 204, body = StringValue("payload"))) }
+                get("/304") { respondToKtorHttpResponse(call, HttpResponse(status = 304, body = StringValue("payload"))) }
+            }
+        }
+
+        try {
+            server.start(wait = false)
+            val client = HttpClient("http://127.0.0.1:$port")
+
+            val absent = client.execute(HttpRequest("GET", "/absent"))
+            assertThat(absent.status).isEqualTo(200)
+            assertThat(absent.body.toStringLiteral()).isEmpty()
+
+            val empty = client.execute(HttpRequest("GET", "/empty"))
+            assertThat(empty.status).isEqualTo(200)
+            assertThat(empty.body.toStringLiteral()).isEmpty()
+
+            val head = client.execute(HttpRequest("HEAD", "/head"))
+            assertThat(head.status).isEqualTo(200)
+            assertThat(head.body.toStringLiteral()).isEmpty()
+
+            val noContent = client.execute(HttpRequest("GET", "/204"))
+            assertThat(noContent.status).isEqualTo(204)
+            assertThat(noContent.body.toStringLiteral()).isEmpty()
+
+            val notModified = client.execute(HttpRequest("GET", "/304"))
+            assertThat(notModified.status).isEqualTo(304)
+            assertThat(notModified.body.toStringLiteral()).isEmpty()
+
+            client.close()
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `client rejects a response that ends before its declared content length`() {
+        val server = ServerSocket(0)
+        val responseSent = AtomicBoolean(false)
+        val fixture = Thread {
+            server.accept().use { socket ->
+                val reader = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                while (reader.readLine()?.isNotEmpty() == true) { /* read request headers */ }
+                socket.getOutputStream().apply {
+                    write("HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\nshort".toByteArray())
+                    flush()
+                }
+                responseSent.set(true)
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            assertThatThrownBy {
+                HttpClient("http://127.0.0.1:${server.localPort}", timeoutInMilliseconds = 3000)
+                    .use { it.execute(HttpRequest("GET", "/incomplete")) }
+            }.hasMessageContaining("expected: 12").hasMessageContaining("received: 5")
+
+            fixture.join(1000)
+            assertThat(fixture.isAlive).isFalse()
+            assertThat(responseSent).isTrue()
+        } finally {
+            server.close()
+            fixture.join(1000)
+        }
     }
 
     @Test

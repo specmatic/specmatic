@@ -122,212 +122,226 @@ class Proxy(
             }
         }
 
-    private val environment =
-        applicationEngineEnvironment {
-            module {
-                intercept(ApplicationCallPipeline.Call) {
-                    try {
-                        val httpRequest = ktorHttpRequestToHttpRequest(call)
+    private fun Application.configureProxyModule(baseURL: String, timeoutInMilliseconds: Long, filter: String?) {
+        intercept(ApplicationCallPipeline.Call) {
+            try {
+                val httpRequest = ktorHttpRequestToHttpRequest(call)
 
-                        if (httpRequest.isHealthCheckRequest()) return@intercept
-                        if (httpRequest.isDumpRequest()) return@intercept
+                if (httpRequest.isHealthCheckRequest()) return@intercept
+                if (httpRequest.isDumpRequest()) return@intercept
 
-                        when (httpRequest.method?.uppercase()) {
-                            "CONNECT" -> {
-                                val errorResponse = HttpResponse(400, "CONNECT is not supported")
-                                println(
-                                    listOf(
-                                        httpRequestLog(httpRequest, prettyPrint),
-                                        httpResponseLog(errorResponse, prettyPrint),
-                                    ).joinToString(
-                                        System.lineSeparator(),
-                                    ),
-                                )
-                                respondToKtorHttpResponse(call, errorResponse)
-                            }
-
-                            else ->
-                                try {
-                                    LicenseResolver.utilize(
-                                        product = LicensedProduct.OPEN_SOURCE,
-                                        feature = SpecmaticFeature.PROXY_RECORD,
-                                        protocol = listOf(httpRequest.protocol)
-                                    )
-
-                                    if (filter != "" && filterHttpRequest(httpRequest, filter)) {
-                                        respondToKtorHttpResponse(call, HttpResponse(404, "This request has been filtered out"))
-                                        return@intercept
-                                    }
-
-                                    // Apply request codec hooks to get the tracked request
-                                    val (recordedRequest, requestInterceptorErrors) = requestInterceptors.fold(
-                                        httpRequest to emptyList<InterceptorError>()
-                                    ) { (request, errors), requestInterceptor ->
-                                        val result = requestInterceptor.interceptRequestAndReturnErrors(request)
-                                        (result.processedValue ?: request) to (errors + result.errors)
-                                    }
-
-                                    // Log the transformed request if it was changed by hooks
-                                    if (recordedRequest != httpRequest) {
-                                        logger.log("")
-                                        logger.log("--------------------")
-                                        logger.log("  Request after hook processing:")
-                                        logger.log(recordedRequest.toLogString().prependIndent("    "))
-                                        logger.boundary()
-                                    }
-
-                                    // Log request hook errors if any occurred
-                                    if (requestInterceptorErrors.isNotEmpty()) {
-                                        logger.boundary()
-                                        logger.log("--------------------")
-                                        logger.log("Request hook errors:")
-                                        logger.log(InterceptorErrors(requestInterceptorErrors).toString().prependIndent("  "))
-                                    }
-
-                                    val eventResponse = proxyRequestHandlers.firstNotNullOfOrNull { it.onRequest(recordedRequest) }
-                                    if (eventResponse != null) {
-                                        val httpResponse =
-                                            withoutContentEncodingGzip(eventResponse)
-
-                                        respondToKtorHttpResponse(call, httpResponse)
-                                        return@intercept
-                                    }
-
-                                    // Send the ORIGINAL request to the target (not the tracked one)
-                                    val requestToSend =
-                                        targetHost?.let {
-                                            if (httpRequest.hasHeader("host")) {
-                                                httpRequest.withHost(targetHost)
-                                            } else {
-                                                httpRequest
-                                            }
-                                        } ?: httpRequest
-
-                                    // continue as before, if not matching filter
-                                    val forwardingBaseUrl = proxyURL(httpRequest, baseURL)
-                                    val forwardingKeyData = clientKeyData?.takeIf {
-                                        ProxyTargetOrigin.from(requestToSend.getURL(forwardingBaseUrl)) == targetOrigin
-                                    }
-                                    val httpResponse =
-                                        HttpClient(
-                                            forwardingBaseUrl,
-                                            timeoutInMilliseconds = timeoutInMilliseconds,
-                                            keyData = forwardingKeyData,
-                                        ).use { client ->
-                                            client
-                                                .execute(requestToSend)
-                                                .rewriteBaseURL(
-                                                    baseURL.removeSuffix("/"),
-                                                    "",
-                                                )
-                                        }
-
-                                    if (filter != "" && filterHttpResponse(httpResponse, filter)) {
-                                        respondToKtorHttpResponse(
-                                            call,
-                                            HttpResponse(404, "This response has been filtered out"),
-                                        )
-                                        return@intercept
-                                    }
-
-                                    // Apply response codec hooks to get the tracked response
-                                    val (recordedResponse, responseInterceptorErrors) = responseInterceptors.fold(
-                                        httpResponse to emptyList<InterceptorError>()
-                                    ) { (response, errors), responseInterceptor ->
-                                        val result = responseInterceptor.interceptResponseAndReturnErrors(recordedRequest, response)
-                                        (result.processedValue ?: response) to (errors + result.errors)
-                                    }
-
-                                    // Log the transformed response if it was changed by hooks
-                                    if (recordedResponse != httpResponse) {
-                                        logger.log("")
-                                        logger.log("--------------------")
-                                        logger.log("  Response after hook processing:")
-                                        logger.log(recordedResponse.toLogString().prependIndent("    "))
-                                        logger.boundary()
-                                    }
-
-                                    // Log response hook errors if any occurred
-                                    if (responseInterceptorErrors.isNotEmpty()) {
-                                        logger.boundary()
-                                        logger.log("--------------------")
-                                        logger.log("Response hook errors:")
-                                        logger.log(InterceptorErrors(responseInterceptorErrors).toString().prependIndent("  "))
-                                    }
-
-                                    // check response for matching filter. if matches, bail!
-                                    val name =
-                                        "${recordedRequest.method} ${recordedRequest.path}${toQueryString(recordedRequest.queryParams.asMap())}"
-                                    if (isRecordingEnabled) stubs.add(
-                                        NamedStub(
-                                            name,
-                                            uniqueNameForApiOperation(recordedRequest, recordedResponse, baseURL, defaultExamplesBaseDir),
-                                            exampleTransformer.applyTo(
-                                                scenarioStub = ScenarioStub(
-                                                recordedRequest.dropIrrelevantHeaders(),
-                                                recordedResponse.dropIrrelevantHeaders(),
-                                                )
-                                            ),
-                                        ),
-                                    )
-
-                                    requestObserver?.onRequestHandled(recordedRequest, recordedResponse)
-
-                                    // Send the ORIGINAL response back to consumer (not the tracked one)
-                                    val httpResponseToSend =
-                                        withoutContentEncodingGzip(httpResponse)
-
-                                    respondToKtorHttpResponse(
-                                        call,
-                                        httpResponseToSend,
-                                    )
-                                } catch (e: Throwable) {
-                                    logger.log(e)
-                                    val errorResponse =
-                                        HttpResponse(500, exceptionCauseMessage(e) + "\n\n" + e.stackTraceToString())
-                                    respondToKtorHttpResponse(call, errorResponse)
-                                    logger.debug(
-                                        listOf(
-                                            httpRequestLog(httpRequest, prettyPrint),
-                                            httpResponseLog(errorResponse, prettyPrint),
-                                        ).joinToString(System.lineSeparator()),
-                                    )
-                                }
-                        }
-                    } catch (e: Throwable) {
-                        logger.log(e)
-                        val errorResponse =
-                            HttpResponse(500, exceptionCauseMessage(e) + "\n\n" + e.stackTraceToString())
+                when (httpRequest.method?.uppercase()) {
+                    "CONNECT" -> {
+                        val errorResponse = HttpResponse(400, "CONNECT is not supported")
+                        println(
+                            listOf(
+                                httpRequestLog(httpRequest, prettyPrint),
+                                httpResponseLog(errorResponse, prettyPrint),
+                            ).joinToString(
+                                System.lineSeparator(),
+                            ),
+                        )
                         respondToKtorHttpResponse(call, errorResponse)
                     }
+
+                    else ->
+                        try {
+                            LicenseResolver.utilize(
+                                product = LicensedProduct.OPEN_SOURCE,
+                                feature = SpecmaticFeature.PROXY_RECORD,
+                                protocol = listOf(httpRequest.protocol)
+                            )
+
+                            if (filter != "" && filterHttpRequest(httpRequest, filter)) {
+                                respondToKtorHttpResponse(call, HttpResponse(404, "This request has been filtered out"))
+                                return@intercept
+                            }
+
+                            // Apply request codec hooks to get the tracked request
+                            val (recordedRequest, requestInterceptorErrors) = requestInterceptors.fold(
+                                httpRequest to emptyList<InterceptorError>()
+                            ) { (request, errors), requestInterceptor ->
+                                val result = requestInterceptor.interceptRequestAndReturnErrors(request)
+                                (result.processedValue ?: request) to (errors + result.errors)
+                            }
+
+                            // Log the transformed request if it was changed by hooks
+                            if (recordedRequest != httpRequest) {
+                                logger.log("")
+                                logger.log("--------------------")
+                                logger.log("  Request after hook processing:")
+                                logger.log(recordedRequest.toLogString().prependIndent("    "))
+                                logger.boundary()
+                            }
+
+                            // Log request hook errors if any occurred
+                            if (requestInterceptorErrors.isNotEmpty()) {
+                                logger.boundary()
+                                logger.log("--------------------")
+                                logger.log("Request hook errors:")
+                                logger.log(InterceptorErrors(requestInterceptorErrors).toString().prependIndent("  "))
+                            }
+
+                            val eventResponse = proxyRequestHandlers.firstNotNullOfOrNull { it.onRequest(recordedRequest) }
+                            if (eventResponse != null) {
+                                val httpResponse =
+                                    withoutContentEncodingGzip(eventResponse)
+
+                                respondToKtorHttpResponse(call, httpResponse)
+                                return@intercept
+                            }
+
+                            // Send the ORIGINAL request to the target (not the tracked one)
+                            val requestToSend =
+                                targetHost?.let {
+                                    if (httpRequest.hasHeader("host")) {
+                                        httpRequest.withHost(targetHost)
+                                    } else {
+                                        httpRequest
+                                    }
+                                } ?: httpRequest
+
+                            // continue as before, if not matching filter
+                            val forwardingBaseUrl = proxyURL(httpRequest, baseURL)
+                            val forwardingKeyData = clientKeyData?.takeIf {
+                                ProxyTargetOrigin.from(requestToSend.getURL(forwardingBaseUrl)) == targetOrigin
+                            }
+                            val httpResponse =
+                                HttpClient(
+                                    forwardingBaseUrl,
+                                    timeoutInMilliseconds = timeoutInMilliseconds,
+                                    keyData = forwardingKeyData,
+                                ).use { client ->
+                                    client
+                                        .execute(requestToSend)
+                                        .rewriteBaseURL(
+                                            baseURL.removeSuffix("/"),
+                                            "",
+                                        )
+                                }
+
+                            if (filter != "" && filterHttpResponse(httpResponse, filter)) {
+                                respondToKtorHttpResponse(
+                                    call,
+                                    HttpResponse(404, "This response has been filtered out"),
+                                )
+                                return@intercept
+                            }
+
+                            // Apply response codec hooks to get the tracked response
+                            val (recordedResponse, responseInterceptorErrors) = responseInterceptors.fold(
+                                httpResponse to emptyList<InterceptorError>()
+                            ) { (response, errors), responseInterceptor ->
+                                val result = responseInterceptor.interceptResponseAndReturnErrors(recordedRequest, response)
+                                (result.processedValue ?: response) to (errors + result.errors)
+                            }
+
+                            // Log the transformed response if it was changed by hooks
+                            if (recordedResponse != httpResponse) {
+                                logger.log("")
+                                logger.log("--------------------")
+                                logger.log("  Response after hook processing:")
+                                logger.log(recordedResponse.toLogString().prependIndent("    "))
+                                logger.boundary()
+                            }
+
+                            // Log response hook errors if any occurred
+                            if (responseInterceptorErrors.isNotEmpty()) {
+                                logger.boundary()
+                                logger.log("--------------------")
+                                logger.log("Response hook errors:")
+                                logger.log(InterceptorErrors(responseInterceptorErrors).toString().prependIndent("  "))
+                            }
+
+                            // check response for matching filter. if matches, bail!
+                            val name =
+                                "${recordedRequest.method} ${recordedRequest.path}${toQueryString(recordedRequest.queryParams.asMap())}"
+                            if (isRecordingEnabled) stubs.add(
+                                NamedStub(
+                                    name,
+                                    uniqueNameForApiOperation(recordedRequest, recordedResponse, baseURL, defaultExamplesBaseDir),
+                                    exampleTransformer.applyTo(
+                                        scenarioStub = ScenarioStub(
+                                        recordedRequest.dropIrrelevantHeaders(),
+                                        recordedResponse.dropIrrelevantHeaders(),
+                                        )
+                                    ),
+                                ),
+                            )
+
+                            requestObserver?.onRequestHandled(recordedRequest, recordedResponse)
+
+                            // Send the ORIGINAL response back to consumer (not the tracked one)
+                            val httpResponseToSend =
+                                withoutContentEncodingGzip(httpResponse)
+
+                            respondToKtorHttpResponse(
+                                call,
+                                httpResponseToSend,
+                            )
+                        } catch (e: Throwable) {
+                            logger.log(e)
+                            val errorResponse =
+                                HttpResponse(500, exceptionCauseMessage(e) + "\n\n" + e.stackTraceToString())
+                            respondToKtorHttpResponse(call, errorResponse)
+                            logger.debug(
+                                listOf(
+                                    httpRequestLog(httpRequest, prettyPrint),
+                                    httpResponseLog(errorResponse, prettyPrint),
+                                ).joinToString(System.lineSeparator()),
+                            )
+                        }
                 }
-
-                configureHealthCheckModule()
-
-                routing {
-                    post(DUMP_ENDPOINT) { handleDumpRequest(call) }
-                }
-            }
-
-            when {
-                serverKeyData == null || incomingMtlsContext != null ->
-                    connector {
-                        this.host = host
-                        this.port = port
-                    }
-
-                else ->
-                    sslConnector(
-                        keyStore = serverKeyData.keyStore,
-                        keyAlias = serverKeyData.keyAlias,
-                        privateKeyPassword = { serverKeyData.keyPassword.toCharArray() },
-                        keyStorePassword = { serverKeyData.keyStorePassword.toCharArray() },
-                    ) {
-                        this.host = host
-                        this.port = port
-                    }
+            } catch (e: Throwable) {
+                logger.log(e)
+                val errorResponse =
+                    HttpResponse(500, exceptionCauseMessage(e) + "\n\n" + e.stackTraceToString())
+                respondToKtorHttpResponse(call, errorResponse)
             }
         }
+
+        configureHealthCheckModule()
+
+        routing {
+            post(DUMP_ENDPOINT) { handleDumpRequest(call) }
+        }
+    }
+
+    private fun NettyApplicationEngine.Configuration.configureProxyEngine(host: String, port: Int) {
+        when {
+            serverKeyData == null || incomingMtlsContext != null ->
+                connector {
+                    this.host = host
+                    this.port = port
+                }
+
+            else ->
+                sslConnector(
+                    keyStore = serverKeyData.keyStore,
+                    keyAlias = serverKeyData.keyAlias,
+                    privateKeyPassword = { serverKeyData.keyPassword.toCharArray() },
+                    keyStorePassword = { serverKeyData.keyStorePassword.toCharArray() },
+                ) {
+                    this.host = host
+                    this.port = port
+                }
+        }
+
+        this.callGroupSize = 5
+        this.connectionGroupSize = 20
+        this.workerGroupSize = 20
+        incomingMtlsContext?.let { context ->
+            this.channelPipelineConfig = {
+                addFirst("ssl", context.newHandler(channel().alloc()))
+            }
+        }
+    }
+
+    private val server = embeddedServer(
+        factory = Netty,
+        configure = { configureProxyEngine(host, port) },
+        module = { configureProxyModule(baseURL, timeoutInMilliseconds, filter) },
+    )
 
     private fun toQueryString(queryParams: Map<String, String>): String =
         queryParams.entries
@@ -351,19 +365,6 @@ class Proxy(
                 httpResponse
         }
     }
-
-    private val server: ApplicationEngine =
-        embeddedServer(Netty, environment, configure = {
-            this.requestQueueLimit = 1000
-            this.callGroupSize = 5
-            this.connectionGroupSize = 20
-            this.workerGroupSize = 20
-            incomingMtlsContext?.let { context ->
-                this.channelPipelineConfig = {
-                    addFirst("ssl", context.newHandler(channel().alloc()))
-                }
-            }
-        })
 
     private fun proxyURL(
         httpRequest: HttpRequest,

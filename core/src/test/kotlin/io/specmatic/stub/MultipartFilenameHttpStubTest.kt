@@ -13,6 +13,7 @@ import io.specmatic.core.HttpResponse
 import io.specmatic.core.MultiPartContentValue
 import io.specmatic.core.SPECMATIC_TYPE_HEADER
 import io.specmatic.core.pattern.parsedJSONObject
+import io.specmatic.core.value.BinaryValue
 import io.specmatic.core.value.StringValue
 import io.specmatic.mock.ScenarioStub
 import io.specmatic.test.HttpClient
@@ -175,25 +176,37 @@ internal class MultipartFilenameHttpStubTest {
         }
 
         @Test
-        fun `ktor request conversion preserves multipart content encoding`() {
+        fun `ktor request conversion preserves ordered multipart payloads beyond previous form field limit`() {
             val port = availablePort()
+            val formFieldContent = "x".repeat(65_537)
+            val fileContent = ByteArray(65_537) { index -> index.toByte() }
+            val filePath = tempDir.resolve("upload.bin").also { it.toFile().writeBytes(fileContent) }
+
             val server = embeddedServer(Netty, port = port) {
                 routing {
                     post("/data") {
                         val convertedRequest = ktorHttpRequestToHttpRequest(call)
-                        val convertedPart = convertedRequest.multiPartFormData.single()
+                        assertThat(convertedRequest.multiPartFormData).hasSize(2)
+                        val file = convertedRequest.multiPartFormData[0]
+                        val formField = convertedRequest.multiPartFormData[1]
 
                         assertThat(convertedRequest.method).isEqualTo("POST")
                         assertThat(convertedRequest.path).isEqualTo("/data")
-                        assertThat(convertedPart.toJSONObject()).isEqualTo(
+                        assertThat(formField.toJSONObject()).isEqualTo(
                             MultiPartContentValue(
                                 name = "data",
                                 contentEncoding = "identity",
-                                content = StringValue("hello"),
+                                content = StringValue(formFieldContent),
                                 specifiedContentType = "text/plain",
                             ).toJSONObject(),
                         )
 
+                        assertThat(file.name).isEqualTo("upload")
+                        assertThat(file.filename).isEqualTo("upload.bin")
+                        assertThat(file.specifiedContentType).isEqualTo("application/octet-stream")
+                        assertThat(file.contentEncoding).isEqualTo("binary")
+                        assertThat((file.content as BinaryValue).byteArray).containsExactly(*fileContent)
+                        assertThat(file.boundary).isEqualTo(formField.boundary)
                         call.respond(HttpStatusCode.OK)
                     }
                 }
@@ -203,13 +216,60 @@ internal class MultipartFilenameHttpStubTest {
             try {
                 HttpClient("http://localhost:$port").use { client ->
                     val response = client.execute(
-                        request(filename = null, contentEncoding = "identity"),
+                        HttpRequest(
+                            method = "POST",
+                            path = "/data",
+                            multiPartFormData = listOf(
+                                MultiPartContentValue(
+                                    name = "upload",
+                                    content = BinaryValue(fileContent),
+                                    specifiedContentType = "application/octet-stream",
+                                    contentEncoding = "binary",
+                                    filename = filePath.toString(),
+                                ),
+                                MultiPartContentValue(
+                                    name = "data",
+                                    content = StringValue(formFieldContent),
+                                    specifiedContentType = "text/plain",
+                                    contentEncoding = "identity",
+                                ),
+                            ),
+                        ),
                     )
 
                     assertThat(response.status).isEqualTo(200)
                 }
             } finally {
                 server.stop()
+            }
+        }
+
+        @Test
+        fun `actual stub response rejects multipart file part above default limit`() {
+            val oversizedFile = tempDir.resolve("oversized.bin").also {
+                it.toFile().writeBytes(ByteArray(50 * 1024 * 1024 + 1))
+            }
+
+            HttpStub(features = emptyList(), port = availablePort()).use { stub ->
+                HttpClient(stub.endPoint).use { client ->
+                    val response = client.execute(
+                        HttpRequest(
+                            method = "POST",
+                            path = "/data",
+                            multiPartFormData = listOf(
+                                MultiPartContentValue(
+                                    name = "upload",
+                                    content = BinaryValue(ByteArray(0)),
+                                    filename = oversizedFile.toString(),
+                                    specifiedContentType = "application/octet-stream",
+                                ),
+                            ),
+                        ),
+                    )
+
+                    assertThat(response.status).isEqualTo(400)
+                    assertThat(response.body.toStringLiteral()).isEqualTo("Could not parse request")
+                }
             }
         }
     }

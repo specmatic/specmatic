@@ -21,6 +21,8 @@ import io.specmatic.mock.ScenarioStub
 import io.specmatic.osAgnosticPath
 import io.specmatic.shouldMatch
 import io.specmatic.test.LegacyHttpClient
+import io.specmatic.stub.listener.MockEvent
+import io.specmatic.stub.listener.MockEventListener
 import io.specmatic.toViolationReportString
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.*
@@ -30,7 +32,6 @@ import org.junit.jupiter.api.condition.OS
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.http.HttpHeaders
-import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.web.client.HttpClientErrorException
@@ -39,6 +40,12 @@ import java.io.File
 import java.net.ConnectException
 import java.net.ServerSocket
 import java.net.URI
+import java.net.Socket
+import java.net.SocketException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.*
@@ -1824,6 +1831,36 @@ components:
             val response = stub.client.execute(request).body.toStringLiteral()
 
             assertThat(response).isEqualTo("GET response")
+        }
+    }
+
+    @Test
+    fun `request handler cancellation while call is active follows the HTTP error path`() {
+        val feature = OpenApiSpecification.fromFile("src/test/resources/openapi/hello.yaml").toFeature()
+        val observedEvent = java.util.concurrent.atomic.AtomicReference<MockEvent?>()
+        val listener = object : MockEventListener {
+            override fun onRespond(data: MockEvent) {
+                observedEvent.set(data)
+            }
+        }
+
+        HttpStub(feature, port = testPort(), log = {}, listeners = listOf(listener)).use { stub ->
+            stub.registerHandler(object : RequestHandler {
+                override val name = "cancelled request handler"
+
+                override fun handleRequest(httpRequest: HttpRequest, baseUrl: String): HttpStubResponse? {
+                    throw java.util.concurrent.CancellationException("handler cancellation")
+                }
+            })
+
+            val response = stub.client.execute(
+                HttpRequest("GET", "/hello/10", headers = mapOf("Authorization" to "Bearer token"))
+            )
+
+            assertThat(response.status).isEqualTo(500)
+            assertThat(response.body.toStringLiteral()).contains("handler cancellation")
+            assertThat(observedEvent.get()).isNotNull
+            assertThat(observedEvent.get()?.response?.status).isEqualTo(500)
         }
     }
 
@@ -4865,5 +4902,128 @@ Then status 200
         } finally {
             File(configFilePath).delete()
         }
+    }
+
+    @Test
+    fun `closing stub closes an active SSE connection`() {
+        val port = testPort()
+        val feature = parseGherkinStringToFeature("""
+        Feature: SSE lifecycle
+          Scenario: a response can be served
+            When GET /
+            Then status 200
+        """.trimIndent())
+
+        val stub = HttpStub(listOf(feature), host = "127.0.0.1", port = port, log = {})
+        val socket = Socket("127.0.0.1", port).apply { soTimeout = 3000 }
+
+        try {
+            socket.getOutputStream().apply {
+                write("GET /features/default HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: keep-alive\r\n\r\n".toByteArray())
+                flush()
+            }
+
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
+            val headers = buildString {
+                while (!endsWith("\r\n\r\n")) {
+                    val next = reader.read()
+                    check(next >= 0) { "SSE response ended before its headers" }
+                    append(next.toChar())
+                }
+            }
+
+            assertThat(headers).contains("200").containsIgnoringCase("content-type: text/event-stream")
+            assertThat(reader.read()).isGreaterThanOrEqualTo(0)
+            stub.close()
+
+            try {
+                while (reader.read() >= 0) { /* drain until the server closes the stream */ }
+            } catch (_: SocketException) {
+            }
+        } finally {
+            runCatching { stub.close() }
+            socket.close()
+        }
+    }
+
+    @Test
+    fun `SSE subscribers receive ordered events and one disconnect does not stop the other`() {
+        val port = testPort()
+        val feature = parseGherkinStringToFeature("""
+        Feature: SSE subscribers
+          Scenario: a response can be served
+            When GET /
+            Then status 200
+        """.trimIndent())
+
+        HttpStub(listOf(feature), host = "127.0.0.1", port = port, log = {}).use {
+            val first = openSseSubscriber(port)
+            val second = openSseSubscriber(port)
+            try {
+                assertThat(publishSseEvent(port, "first")).isEqualTo(200)
+                assertThat(readSseEvent(first.second, "first")).contains("event: probe", "data: first")
+                assertThat(readSseEvent(second.second, "first")).contains("event: probe", "data: first")
+
+                assertThat(publishSseEvent(port, "second")).isEqualTo(200)
+                assertThat(readSseEvent(first.second, "second")).contains("event: probe", "data: second")
+                assertThat(readSseEvent(second.second, "second")).contains("event: probe", "data: second")
+
+                first.first.disconnect()
+                assertThat(publishSseEvent(port, "third")).isEqualTo(200)
+                assertThat(readSseEvent(second.second, "third")).contains("event: probe", "data: third")
+                assertThat(publishSseEvent(port, "fourth")).isEqualTo(200)
+                assertThat(readSseEvent(second.second, "fourth")).contains("event: probe", "data: fourth")
+            } finally {
+                first.first.disconnect()
+                second.first.disconnect()
+            }
+        }
+    }
+
+    private fun openSseSubscriber(port: Int): Pair<HttpURLConnection, BufferedReader> {
+        val connection = URL("http://127.0.0.1:$port/features/default").openConnection() as HttpURLConnection
+        connection.readTimeout = 3000
+        connection.connectTimeout = 3000
+        connection.setRequestProperty("Accept", "text/event-stream")
+        check(connection.responseCode == 200) { "Expected an SSE response" }
+        return connection to BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8))
+    }
+
+    private fun publishSseEvent(port: Int, id: String): Int {
+        val connection = URL("http://127.0.0.1:$port/_specmatic/sse-expectations").openConnection() as HttpURLConnection
+        connection.doOutput = true
+        connection.readTimeout = 3000
+        connection.connectTimeout = 3000
+        connection.requestMethod = "POST"
+        connection.setRequestProperty("Content-Type", "application/json")
+        val body = "{\"id\":\"$id\",\"event\":\"probe\",\"data\":\"$id\"}".toByteArray()
+        connection.setFixedLengthStreamingMode(body.size)
+        return try {
+            connection.outputStream.use { it.write(body) }
+            connection.responseCode
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun readSseEvent(reader: BufferedReader, eventId: String): String {
+        repeat(10) {
+            var hasEventLines = false
+            val event = StringBuilder()
+
+            while (true) {
+                val line = reader.readLine() ?: error("SSE stream ended before event $eventId")
+                if (line.isEmpty()) {
+                    if (hasEventLines) break
+                } else {
+                    hasEventLines = true
+                    event.append(line).append('\n')
+                }
+            }
+
+            if (event.contains("id: $eventId")) return event.toString()
+        }
+
+        error("Did not receive SSE event $eventId")
     }
 }

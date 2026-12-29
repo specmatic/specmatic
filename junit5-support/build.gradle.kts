@@ -22,8 +22,8 @@ dependencies {
     implementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
 
-    implementation("io.ktor:ktor-client-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-client-cio-jvm:2.3.13")
+    implementation("io.ktor:ktor-client-core-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-client-cio-jvm:${project.property("ktorVersion")}")
 
     implementation("org.junit.platform:junit-platform-launcher:1.14.5")
     implementation("org.junit.platform:junit-platform-reporting:1.14.5")
