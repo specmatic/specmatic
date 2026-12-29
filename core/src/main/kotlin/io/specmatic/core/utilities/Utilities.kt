@@ -21,10 +21,6 @@ import io.specmatic.core.value.JSONObjectValue
 import io.specmatic.core.value.StringValue
 import io.specmatic.core.value.Value
 import io.specmatic.reporter.model.SpecType
-import org.eclipse.jgit.api.TransportConfigCallback
-import org.eclipse.jgit.transport.SshTransport
-import org.eclipse.jgit.transport.TransportHttp
-import org.eclipse.jgit.transport.sshd.SshdSessionFactory
 import org.w3c.dom.Document
 import org.w3c.dom.Node
 import org.w3c.dom.Node.*
@@ -161,16 +157,6 @@ fun xmlToString(node: Node): String {
     transformer.transform(DOMSource(node), result)
     return writer.toString()
 }
-
-fun getTransportCallingCallback(bearerToken: String? = null): TransportConfigCallback =
-    TransportConfigCallback { transport ->
-        if (transport is SshTransport) {
-            transport.sshSessionFactory = SshdSessionFactory()
-        } else if (bearerToken != null && transport is TransportHttp) {
-            logger.debug("Setting Authorization header")
-            transport.additionalHeaders = mapOf("Authorization" to "Bearer $bearerToken")
-        }
-    }
 
 fun strings(list: List<Value>): List<String> =
     list.map {

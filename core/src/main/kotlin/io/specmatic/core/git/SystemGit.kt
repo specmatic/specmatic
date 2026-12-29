@@ -117,10 +117,46 @@ class SystemGit(override val workingDirectory: String = ".", private val prefix:
         }
     }
 
-    override fun shallowClone(gitRepositoryURI: String, cloneDirectory: File): SystemGit =
-        this.also {
-            executeWithAuth("clone", "--depth", "1", gitRepositoryURI, cloneDirectory.absolutePath)
+    override fun shallowClone(gitRepositoryURI: String, cloneDirectory: File, branchName: String?): SystemGit {
+        val evaluatedRepositoryUrl = evaluateEnvVariablesInGitRepoURI(gitRepositoryURI = gitRepositoryURI, environmentVariables = System.getenv())
+        val command = buildList {
+            // Shallow, single-branch clone options.
+            addAll(listOf("clone", "--depth=1", "--single-branch", "--no-tags", "--no-local"))
+
+            // Optional branch selection (defaults to the remote's default branch).
+            if (branchName != null) addAll(listOf("--branch", branchName))
+
+            // Source repository URI with environment variables resolved.
+            add(evaluatedRepositoryUrl)
+
+            // Destination directory.
+            add(cloneDirectory.absolutePath)
         }
+
+        executeWithAuth(*command.toTypedArray())
+        if (branchName != null) {
+            val checkedOutBranch = SystemGit(cloneDirectory.absolutePath).currentBranch()
+            if (checkedOutBranch != branchName) {
+                // Ensure the requested ref is a branch, as Git's --branch option also accepts tags.
+                throw ContractException("Git cloned '$branchName' as '$checkedOutBranch'. The requested branch must exist as a remote branch.")
+            }
+        }
+
+        return this
+    }
+
+    override fun fetchRemoteBranch(branchName: String): SystemGit = this.also {
+        // Shallow fetch of the specified branch, allowing forced remote-tracking ref updates.
+        executeWithAuth("fetch", "--depth=1", "--no-tags", "origin", "+refs/heads/$branchName:refs/remotes/origin/$branchName")
+    }
+
+    override fun checkoutAndCleanRemoteBranch(branchName: String): SystemGit = this.also {
+        // Forced checkout and reset of the local branch to the remote-tracking ref.
+        execute(Configuration.gitCommand, "checkout", "--force", "-B", branchName, "refs/remotes/origin/$branchName")
+
+        // Removal of untracked and ignored files and directories.
+        execute(Configuration.gitCommand, "clean", "-ffdx")
+    }
 
     override fun gitRoot(): String = execute(Configuration.gitCommand, "rev-parse", "--show-toplevel").trim()
     override fun show(treeish: String, relativePath: String): String =
@@ -168,6 +204,19 @@ class SystemGit(override val workingDirectory: String = ".", private val prefix:
 
     override fun getRemoteUrl(name: String): String = execute(Configuration.gitCommand, "remote", "get-url", name).trim()
 
+    override fun remoteUrlMatches(url: String, cloneWorkingDirectory: File): Boolean {
+        val remoteUrl = getRemoteUrl()
+        val configuredUrl = execute(Configuration.gitCommand, "ls-remote", "--get-url", url).trim()
+        if (configuredUrl == remoteUrl) {
+            return true
+        }
+
+        val remotePath = File(remoteUrl)
+        val configuredPath = cloneWorkingDirectory.resolve(configuredUrl)
+        return (remotePath.exists() && remotePath.isAbsolute) &&
+               (configuredPath.exists() && configuredPath.canonicalFile == remotePath.canonicalFile)
+    }
+
     override fun currentBranch(): String {
         return execute(Configuration.gitCommand, "rev-parse", "--abbrev-ref", "HEAD").trim()
     }
@@ -210,49 +259,19 @@ class SystemGit(override val workingDirectory: String = ".", private val prefix:
         return currentBranch()
     }
 
-    override fun getOriginDefaultBranchName(): String {
-//        return try {
-            val defaultBranchRef = execute(Configuration.gitCommand, "symbolic-ref", "refs/remotes/origin/HEAD", "--short")
+    override fun getOriginDefaultBranchName(): String? {
+        val defaultBranchRef = try {
+            execute(Configuration.gitCommand, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD").trim()
+        } catch (_: NonZeroExitError) {
+            return null
+        }
 
-            val parts = defaultBranchRef.split("/").map(String::trim).filterNot(String::isEmpty)
-            if (parts.size < 2) {
-                throw ContractException(errorMessage = "Could not parse symbolic-ref value '$defaultBranchRef'. Expected format: 'origin/branch'")
-            }
+        val remotePrefix = "refs/remotes/origin/"
+        if (!defaultBranchRef.startsWith(remotePrefix) || defaultBranchRef.length == remotePrefix.length) {
+            return null
+        }
 
-            return parts[1]
-//        } catch (e: NonZeroExitError) {
-//            // If symbolic-ref fails, try to determine default branch from remote
-//            logger.debug("symbolic-ref failed, attempting to determine default branch from remote")
-//            try {
-//                // Try git remote show origin to get default branch
-//                val remoteInfo = execute(Configuration.gitCommand, "remote", "show", "origin")
-//                val headBranchLine = remoteInfo.lines().find { it.trim().startsWith("HEAD branch:") }
-//                if (headBranchLine != null) {
-//                    val branchName = headBranchLine.substringAfter("HEAD branch:").trim()
-//                    logger.debug("Default branch from remote: $branchName")
-//                    return branchName
-//                }
-//            } catch (remoteError: Throwable) {
-//                logger.debug("Failed to get default branch from remote: ${remoteError.message}")
-//            }
-//
-//            // Fallback to common default branch names
-//            logger.debug("Falling back to common default branch names")
-//            val commonDefaults = listOf("main", "master", "develop")
-//            for (branchName in commonDefaults) {
-//                try {
-//                    execute(Configuration.gitCommand, "rev-parse", "--verify", "origin/$branchName")
-//                    logger.debug("Using fallback default branch: $branchName")
-//                    return branchName
-//                } catch (verifyError: Throwable) {
-//                    // Branch doesn't exist, try next
-//                }
-//            }
-//
-//            // If all else fails, return "main" as final fallback
-//            logger.debug("Using final fallback: main")
-//            "main"
-//        }
+        return defaultBranchRef.removePrefix(remotePrefix)
     }
 
     private fun getStashListSize(): Int {
