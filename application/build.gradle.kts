@@ -12,8 +12,6 @@ dependencies {
         exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
     }
 
-    implementation("net.minidev:json-smart:2.6.1")
-
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("com.arakelian:java-jq:2.0.0")
     testImplementation("com.arakelian:java-jq:2.0.0")
@@ -44,8 +42,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0")
     implementation("io.modelcontextprotocol.sdk:mcp-core:1.1.4")
     implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:1.1.4")
-    // MCP 1.1.4 still requests Reactor 3.7.0. Publish the patched version to Maven consumers.
-    implementation("io.projectreactor:reactor-core:3.8.10")
 
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
 
@@ -57,6 +53,20 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
     testImplementation("io.kotest:kotest-assertions-core-jvm:6.3.0")
+
+    /* Pinned Dependencies */
+
+    // Reason: CVE-2026-113602 | Affected: < 2.6.1
+    // Introduced by:
+    // - com.jayway.jsonpath:json-path
+    // - io.zenwave360:json-schema-ref-parser-jvm
+    implementation("net.minidev:json-smart:2.6.1")
+
+    // Reason: CVE-2026-47857, CVE-2026-47863
+    // Affected: <= 3.4.41, 3.5.0–3.7.19, 3.8.0–3.8.6
+    // Introduced by:
+    // - io.modelcontextprotocol.sdk:mcp-core
+    implementation("io.projectreactor:reactor-core:3.8.10")
 }
 
 val junit5SystemExitArgumentProvider = objects.newInstance<JUnit5SystemExitArgumentProvider>().apply {

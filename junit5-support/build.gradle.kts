@@ -10,7 +10,6 @@ dependencies {
         exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
     }
 
-    implementation("net.minidev:json-smart:2.6.1")
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation(project(":specmatic-core"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0")
@@ -29,4 +28,12 @@ dependencies {
     implementation("org.junit.platform:junit-platform-reporting:1.14.5")
 
     implementation("org.fusesource.jansi:jansi:2.4.3")
+
+    /* Pinned Dependencies */
+
+    // Reason: CVE-2026-113602 | Affected: < 2.6.1
+    // Introduced by:
+    // - com.jayway.jsonpath:json-path
+    // - io.zenwave360:json-schema-ref-parser-jvm
+    implementation("net.minidev:json-smart:2.6.1")
 }
