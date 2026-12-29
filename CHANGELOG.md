@@ -32,10 +32,18 @@ Each release section should stand on its own and describe the behavior shipped i
 
 ## Unreleased
 
+## 2.58.3 (2026-12-29)
+
 ### Added
 
-- V3 configuration supports HTTP fixture client certificates under protocol-specific test and mock run options. Certificates can be configured inline or referenced from `components.certificates`, with exact host/port matching, a `*` fallback, and config-relative keystore paths. Test and mock certificate settings remain separate.
+- In V3 configuration, you can now set separate client certificates for HTTPS fixtures in tests and mocks. Define certificates inline or reuse them from `components.certificates`. You can match a host and port, use `*` as a fallback, and specify keystore paths relative to the configuration file.
+- Examples that expect `401 Unauthorized` can now omit credentials or supply empty or malformed credentials.
 
+### Fixed
+
+- When both the API specification and the request’s `Accept` header allow JSON and XML, a contract test generated for JSON no longer fails just because the server returns XML. Specmatic now validates the response and reports coverage using the format the server returned. Tests with an explicit response example still require a match.
+- Mocks now correctly register and serve partial stubs for `401 Unauthorized`, `405 Method Not Allowed`, and `415 Unsupported Media Type`, including one-time stubs.
+- CLI errors now show a concise message by default. Stack traces are available in verbose mode.
 
 ## 2.58.2 (2026-12-19)
 
