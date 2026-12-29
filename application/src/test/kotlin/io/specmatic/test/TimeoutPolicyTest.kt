@@ -18,6 +18,12 @@ class TimeoutPolicyTest {
     }
 
     @Test
+    fun `connect timeout should be at most one second and never exceed the request timeout`() {
+        assertThat(TimeoutPolicy(6 * ONE_SECOND_IN_MILLISECONDS).connectTimeoutInMillis).isEqualTo(ONE_SECOND_IN_MILLISECONDS)
+        assertThat(TimeoutPolicy(500).connectTimeoutInMillis).isEqualTo(500)
+    }
+
+    @Test
     fun `timeout policy should set the socket and request timeouts in the TimeoutPolicy ktor plugin as configured` () {
         val timeoutPolicy = TimeoutPolicy(ONE_SECOND_IN_MILLISECONDS)
 
