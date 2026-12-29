@@ -1,7 +1,7 @@
 plugins {
     id("java")
     kotlin("jvm")
-    kotlin("plugin.serialization") version "2.3.21"
+    kotlin("plugin.serialization") version "2.4.21"
 }
 
 dependencies {
@@ -13,7 +13,7 @@ dependencies {
     implementation("net.minidev:json-smart:2.6.1")
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation(project(":specmatic-core"))
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0")
     implementation("org.assertj:assertj-core:3.27.7")
 
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
