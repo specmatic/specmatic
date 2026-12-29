@@ -8,10 +8,12 @@ plugins {
 dependencies {
     // Being explicitly added due a HIGH vulnerability GHSA-rwm7-x88c-3g2p, being pulled transitively
     // Remove and upgrade io.ktor:ktor-server-netty-jvm:2.3.13 once it has been updated
-    implementation("io.netty:netty-transport-native-epoll:4.2.22.Final")
-    implementation("io.netty:netty-codec-http:4.2.22.Final")
-    implementation("io.netty:netty-codec-http2:4.2.22.Final")
-    implementation("io.netty:netty-handler:4.2.22.Final")
+    val nettyVersion = "4.2.22.Final"
+    implementation("io.netty:netty-transport-native-epoll:$nettyVersion")
+    implementation("io.netty:netty-transport-native-kqueue:$nettyVersion")
+    implementation("io.netty:netty-codec-http:$nettyVersion")
+    implementation("io.netty:netty-codec-http2:$nettyVersion")
+    implementation("io.netty:netty-handler:$nettyVersion")
     implementation("io.specmatic.build-reporter:specmatic-reporter-min:${project.property("specmaticReporterVersion")}") {
         exclude(group = "commons-logging", module = "commons-logging")
         exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
@@ -71,7 +73,7 @@ dependencies {
     testImplementation("org.assertj:assertj-core:3.27.7")
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
     testImplementation("org.springframework:spring-web:6.2.18")
     testImplementation("io.mockk:mockk-jvm:1.14.13")
     testImplementation("org.assertj:assertj-core:3.27.7")

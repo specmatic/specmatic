@@ -7,7 +7,15 @@ plugins {
 }
 
 subprojects {
+    // Kotlin's publishing validation uses its own Bouncy Castle classpath.
+    configurations.matching { it.name == "kotlinBouncyCastleConfiguration" }.configureEach {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.bouncycastle" && requested.version == "1.84") useVersion("1.87")
+        }
+    }
+
     plugins.withId("org.jetbrains.kotlin.jvm") {
+        dependencies.constraints.add("implementation", "org.mozilla:rhino:1.7.15.1")
         dependencies.constraints.add("implementation", "com.google.guava:guava:33.8.0-jre") {
             because("Fixes GHSA-xxph-c9ww-hj94 in transitive Guava dependencies")
         }
