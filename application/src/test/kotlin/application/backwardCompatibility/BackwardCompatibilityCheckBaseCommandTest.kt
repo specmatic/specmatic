@@ -9,6 +9,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import picocli.CommandLine
 import java.io.File
@@ -134,6 +135,7 @@ class BackwardCompatibilityCheckBaseCommandTest {
     @ValueSource(ints = [1, 2])
     fun `load failures identify the spec side path and branch`(failingLoad: Int, @TempDir tempDir: File) {
         val repoDir = initializeGitRepo(tempDir)
+        val originalCommit = repoDir.git("rev-parse", "HEAD")
         val specFile = repoDir.resolve("contract.yaml").canonicalPath
         val command = LoadFailingBackwardCompatibilityCommand(failingLoad).apply {
             options.repoDir = repoDir.canonicalPath
@@ -142,6 +144,9 @@ class BackwardCompatibilityCheckBaseCommandTest {
 
         val (output, exitCode) = captureStandardOutput { command.call() }
         assertThat(exitCode).isEqualTo(1)
+
+        assertThat(repoDir.git("branch", "--show-current")).isEqualTo("feature")
+        assertThat(repoDir.git("rev-parse", "HEAD")).isEqualTo(originalCommit)
 
         val snapshotName = when (failingLoad) {
             1 -> "load-failure-newer.stdout"
@@ -158,26 +163,58 @@ class BackwardCompatibilityCheckBaseCommandTest {
         assertThat(normalizedOutput).isEqualToNormalizingNewlines(expectedOutput)
     }
 
-    private fun initializeGitRepo(tempDir: File): File {
-        val repoDir = tempDir.resolve("repo").apply { mkdirs() }
-        fun git(vararg args: String) {
-            val process = ProcessBuilder("git", *args).directory(repoDir).redirectErrorStream(true).start()
-            val output = process.inputStream.bufferedReader().readText()
-            check(process.waitFor() == 0) { output }
-        }
+    @ParameterizedTest
+    @CsvSource("1, true", "1, false", "2, true", "2, false")
+    fun `restores shallow detached checkout and index after comparison`(
+        depth: Int, failLoadingBase: Boolean, @TempDir tempDir: File
+    ) {
+        val source = initializeGitRepo(tempDir)
+        val checkout = tempDir.resolve("checkout")
+        tempDir.git("clone", "--no-local", "--depth=$depth", "--branch=feature", source.path, checkout.path)
+        checkout.git("fetch", "--depth=1", "origin", "refs/heads/main:refs/remotes/origin/main")
+        checkout.git("checkout", "--detach", "HEAD")
+        checkout.git("config", "user.name", "developer")
+        checkout.git("config", "user.email", "developer@example.com")
+        val originalCommit = checkout.git("rev-parse", "HEAD")
+        val spec = checkout.resolve("contract.yaml")
+        spec.writeText("staged")
+        checkout.git("add", "contract.yaml")
+        spec.writeText("unstaged")
 
+        val command = LoadFailingBackwardCompatibilityCommand(if (failLoadingBase) 2 else null).apply {
+            options.repoDir = checkout.canonicalPath
+            options.baseBranch = "origin/main"
+        }
+        val (output, exitCode) = captureStandardOutput { command.call() }
+
+        assertThat(exitCode).withFailMessage("%s", output).isEqualTo(if (failLoadingBase) 1 else 0)
+        assertThat(checkout.git("rev-parse", "HEAD")).isEqualTo(originalCommit)
+        assertThat(checkout.git("branch", "--show-current")).isEmpty()
+        assertThat(checkout.git("show", ":contract.yaml")).isEqualTo("staged")
+        assertThat(spec.readText()).isEqualTo("unstaged")
+        assertThat(checkout.git("stash", "list")).isEmpty()
+    }
+
+    private fun File.git(vararg args: String): String {
+        val process = ProcessBuilder("git", *args).directory(this).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { output }
+        return output.trim()
+    }
+
+    private fun initializeGitRepo(tempDir: File): File = tempDir.resolve("repo").apply {
+        mkdirs()
         git("init")
         git("symbolic-ref", "HEAD", "refs/heads/main")
         git("config", "--local", "user.name", "developer")
         git("config", "--local", "user.email", "developer@example.com")
-        repoDir.resolve("contract.yaml").writeText("main version")
+        resolve("contract.yaml").writeText("main version")
         git("add", "contract.yaml")
         git("commit", "-m", "initial")
         git("switch", "-c", "feature")
-        repoDir.resolve("contract.yaml").writeText("feature version")
+        resolve("contract.yaml").writeText("feature version")
         git("add", "contract.yaml")
         git("commit", "-m", "change spec")
-        return repoDir
     }
 
     fun writeSpecmaticYaml(dir: File, content: String): File = dir.resolve("specmatic.yaml").also { it.writeText(content) }
@@ -213,7 +250,7 @@ class BackwardCompatibilityCheckBaseCommandTest {
         }
     }
 
-    private class LoadFailingBackwardCompatibilityCommand(private val failingLoad: Int) : BackwardCompatibilityCheckBaseCommand() {
+    private class LoadFailingBackwardCompatibilityCommand(private val failingLoad: Int?) : BackwardCompatibilityCheckBaseCommand() {
         private var loadCount = 0
 
         override fun checkBackwardCompatibility(oldFeature: IFeature, newFeature: IFeature) = BackwardCompatibilityCheckResult(Results())

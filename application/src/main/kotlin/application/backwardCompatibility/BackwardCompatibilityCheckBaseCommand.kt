@@ -77,7 +77,7 @@ abstract class BackwardCompatibilityCheckBaseCommand(
     final override fun call(): Int {
         configureLogging(LoggingConfiguration.Companion.LoggingFromOpts(debug = options.debugLog))
         options.insightsReportOptions.validate()
-        return registerShutdown().use { executeCompatibilityCheck() }
+        return executeCompatibilityCheck()
     }
 
     private fun executeCompatibilityCheck(): Int {
@@ -88,7 +88,10 @@ abstract class BackwardCompatibilityCheckBaseCommand(
         }
 
         val result = try {
-            runBackwardCompatibilityCheckFor(files = specsToCheck, baseBranch = effectiveBaseBranch)
+            val originalCheckout = getCurrentBranch()
+            registerShutdown(originalCheckout).use {
+                runBackwardCompatibilityCheckFor(specsToCheck, effectiveBaseBranch, originalCheckout)
+            }
         } catch (e: Throwable) {
             logger.newLine()
             logger.log(e)
@@ -202,8 +205,11 @@ abstract class BackwardCompatibilityCheckBaseCommand(
         return if (branchWithChanges == HEAD) gitCommand.detachedHEAD() else branchWithChanges
     }
 
-    private fun runBackwardCompatibilityCheckFor(files: Set<String>, baseBranch: String): CompatibilityReport {
-        val treeishWithChanges = getCurrentBranch()
+    private fun runBackwardCompatibilityCheckFor(
+        files: Set<String>,
+        baseBranch: String,
+        treeishWithChanges: String
+    ): CompatibilityReport {
         val reportStartTime = System.currentTimeMillis()
 
         try {
@@ -388,13 +394,13 @@ abstract class BackwardCompatibilityCheckBaseCommand(
         data class Loaded(val feature: IFeature, val diagnostics: Result = Result.Success()) : FeatureLoadOutcome
     }
 
-    private fun registerShutdown(): ShutdownRegistration {
+    private fun registerShutdown(originalCheckout: String): ShutdownRegistration {
         return shutdownHookRegistrar.register(
             task = ShutdownTask(
                 id = "specmatic.bcc",
                 intent = CoreShutdownIntent.GENERAL,
                 action = {
-                    gitCommand.checkout(getCurrentBranch())
+                    gitCommand.checkout(originalCheckout)
                     if (areLocalChangesStashed) gitCommand.stashPop()
                 }
             )

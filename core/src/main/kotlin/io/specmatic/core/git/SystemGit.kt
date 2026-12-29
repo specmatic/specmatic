@@ -67,7 +67,7 @@ class SystemGit(override val workingDirectory: String = ".", private val prefix:
         return getStashListSize() > stashListSizeBefore
     }
 
-    override fun stashPop(): SystemGit = this.also { execute(Configuration.gitCommand, "stash", "pop") }
+    override fun stashPop(): SystemGit = this.also { execute(Configuration.gitCommand, "stash", "pop", "--index") }
 
     override fun getCurrentBranch(): String {
         return execute(Configuration.gitCommand, "git", "diff", "--name-only", "master")
@@ -279,10 +279,8 @@ class SystemGit(override val workingDirectory: String = ".", private val prefix:
         return if (output.isBlank()) 0 else output.lines().size
     }
 
-    override fun detachedHEAD(): String {
-        val result = execute(Configuration.gitCommand, "show", "-s", "--pretty=%D", "HEAD")
-        return result.trim().split(",")[1].trim()
-    }
+    override fun detachedHEAD(): String =
+        execute(Configuration.gitCommand, "rev-parse", "--verify", "HEAD").trim()
 
     override fun getUntrackedFiles(): List<String> {
         val result = execute(Configuration.gitCommand, "ls-files", "--others", "--exclude-standard")
