@@ -48,7 +48,7 @@ dependencies {
     // MCP 1.1.4 still requests Reactor 3.7.0. Publish the patched version to Maven consumers.
     implementation("io.projectreactor:reactor-core:3.8.10")
 
-    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:2.5.0")
 
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.5")
 
