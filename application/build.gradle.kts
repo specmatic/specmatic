@@ -46,7 +46,7 @@ dependencies {
     implementation("io.modelcontextprotocol.sdk:mcp-core:1.1.4")
     implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:1.1.4")
     // MCP 1.1.4 still requests Reactor 3.7.0. Publish the patched version to Maven consumers.
-    implementation("io.projectreactor:reactor-core:3.8.10")
+    implementation("io.projectreactor:reactor-core:3.9.1")
 
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
 
