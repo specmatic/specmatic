@@ -60,16 +60,16 @@ dependencies {
     implementation("org.mozilla:rhino:1.7.15.1")
 
     implementation("dk.brics:automaton:1.12-4")
-    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.5")
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:6.1.3")
     testImplementation("org.assertj:assertj-core:3.27.7")
-    testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
-    testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
+    testImplementation("org.junit.jupiter:junit-jupiter-api:6.1.3")
+    testImplementation("org.junit.jupiter:junit-jupiter-params:6.1.3")
     testImplementation("org.json:json:20261213")
     testImplementation("org.springframework:spring-web:6.2.18")
     testImplementation("io.mockk:mockk-jvm:1.14.13")
     testImplementation("org.assertj:assertj-core:3.27.7")
     testImplementation("io.ktor:ktor-client-mock-jvm:2.3.13")
-    implementation("org.junit.platform:junit-platform-launcher:1.14.5")
+    implementation("org.junit.platform:junit-platform-launcher:6.1.3")
 }
 
 configurations.implementation.configure {
