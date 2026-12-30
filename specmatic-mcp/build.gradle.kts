@@ -7,13 +7,13 @@ dependencies {
     implementation(project(":specmatic-core"))
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2")
-    implementation("io.ktor:ktor-client-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-client-cio-jvm:2.3.13")
-    implementation("io.ktor:ktor-serialization-jackson-jvm:2.3.13") {
+    implementation("io.ktor:ktor-client-core-jvm:3.6.3")
+    implementation("io.ktor:ktor-client-cio-jvm:3.6.3")
+    implementation("io.ktor:ktor-serialization-jackson-jvm:3.6.3") {
         exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
         exclude(group = "com.fasterxml.jackson.module", module = "jackson-module-kotlin")
     }
-    implementation("io.ktor:ktor-client-content-negotiation-jvm:2.3.13")
+    implementation("io.ktor:ktor-client-content-negotiation-jvm:3.6.3")
 
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
     implementation("com.fasterxml.jackson.core:jackson-core:2.23.1")
