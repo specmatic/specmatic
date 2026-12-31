@@ -60,11 +60,6 @@ dependencies {
     // - com.jayway.jsonpath:json-path
     // - io.zenwave360:json-schema-ref-parser-jvm
     implementation("net.minidev:json-smart:2.6.1")
-
-    // Reason: CVE-2025-66453 | Affected: < 1.7.14.1, 1.7.15, 1.8.0
-    // Introduced by:
-    // - io.swagger.parser.v3:swagger-parser
-    implementation("org.mozilla:rhino:1.7.15.1")
 }
 
 configurations.implementation.configure {

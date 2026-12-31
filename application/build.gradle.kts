@@ -66,7 +66,7 @@ dependencies {
     // Affected: <= 3.4.41, 3.5.0–3.7.19, 3.8.0–3.8.6
     // Introduced by:
     // - io.modelcontextprotocol.sdk:mcp-core
-    implementation("io.projectreactor:reactor-core:3.8.10")
+    implementation("io.projectreactor:reactor-core:3.9.1")
 }
 
 val junit5SystemExitArgumentProvider = objects.newInstance<JUnit5SystemExitArgumentProvider>().apply {
