@@ -36,11 +36,13 @@ class OpenApiSpecificationValidationWarnings {
             OpenApiSpecification.fromYAML(spec, "").toFeature()
         }
 
-        assertThat(stdout).containsIgnoringWhitespaces("""
-        >> paths./test.get.responses.200.content.application/json
-        No schema property defined under mediaType application/json
-        Fallback applied: Using a free-form object schema.
-        """.trimIndent())
+        assertThat(stdout).containsIgnoringWhitespaces(
+            toViolationReportString(
+                breadCrumb = "paths./test.get.responses.200.content.application/json",
+                details = "No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema.",
+                OpenApiLintViolations.MISSING_SCHEMA
+            )
+        )
     }
 
     @Test
@@ -69,11 +71,13 @@ class OpenApiSpecificationValidationWarnings {
             ).toFeature()
         }
 
-        assertThat(output).containsIgnoringWhitespaces("""
-        >> paths./api/nocontent.post.requestBody.content.application/json
-        No schema property defined under mediaType application/json
-        Fallback applied: Using a free-form object schema.
-        """.trimIndent())
+        assertThat(output).containsIgnoringWhitespaces(
+            toViolationReportString(
+                breadCrumb = "paths./api/nocontent.post.requestBody.content.application/json",
+                details = "No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema.",
+                OpenApiLintViolations.MISSING_SCHEMA
+            )
+        )
     }
 
     @Test
@@ -109,11 +113,13 @@ class OpenApiSpecificationValidationWarnings {
             ).toFeature()
         }
 
-        assertThat(output).containsIgnoringWhitespaces("""
-        >> paths./api/nocontent.post.responses.200.content.text/plain
-        No schema property defined under mediaType text/plain
-        Fallback applied: Using a string schema.
-        """.trimIndent())
+        assertThat(output).containsIgnoringWhitespaces(
+            toViolationReportString(
+                breadCrumb = "paths./api/nocontent.post.responses.200.content.text/plain",
+                details = "No schema property defined under mediaType text/plain\nFallback applied: Using a string schema.",
+                OpenApiLintViolations.MISSING_SCHEMA
+            )
+        )
     }
 
     @Test
@@ -241,7 +247,8 @@ class OpenApiSpecificationValidationWarnings {
         ${
             toViolationReportString(
                 breadCrumb = "paths./users.post.responses.200.content.application/json",
-                details = "No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema."
+                details = "No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema.",
+                OpenApiLintViolations.MISSING_SCHEMA
             )
         }
         ${

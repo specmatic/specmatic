@@ -34,6 +34,12 @@ enum class OpenApiLintViolations(
         summary = "Pattern must be able to generate values matching the minimum and maximum length"
     ),
 
+    INVALID_REGEX_FORMAT(
+        id = "OAS0008",
+        title = "Invalid regex format",
+        summary = "Pattern must be a valid regular expression supported by Specmatic"
+    ),
+
     /* -------- Numeric constraints -------- */
     INVALID_NUMERIC_BOUNDS(
         id = "OAS0005",
@@ -156,6 +162,36 @@ enum class OpenApiLintViolations(
         id = "OAS0045",
         title = "Conflicting discriminator mapping",
         summary = "A discriminator mapping conflicts with the discriminator value of its referenced schema"
+    ),
+
+    ENUM_NULLABILITY_COERCION(
+        id = "OAS0046",
+        title = "Enum nullability mismatch",
+        summary = "Nullable enums must include null in their values, and non-nullable enums must not"
+    ),
+
+    ENUM_VALUE_SCHEMA_MISMATCH(
+        id = "OAS0047",
+        title = "Enum value schema mismatch",
+        summary = "Enum values must match the declared enum schema"
+    ),
+
+    OAS30_ENUM_NULL_COERCION(
+        id = "OAS0048",
+        title = "OpenAPI 3.0 enum null coercion",
+        summary = "In OpenAPI 3.0.x, invalid or mixed-type enum values are coerced to null by the parser before validation, so a genuine null cannot be distinguished from a coerced value; reported separately to avoid mislabeling a genuine null as a type mismatch (OAS0047) or duplicating a nullability error (OAS0046)"
+    ),
+
+    MISSING_DISCRIMINATOR_PROPERTY(
+        id = "OAS0049",
+        title = "Missing discriminator property",
+        summary = "A schema targeted by a discriminator mapping must define the discriminator property"
+    ),
+
+    MISSING_SCHEMA(
+        id = "OAS0050",
+        title = "Missing schema definition",
+        summary = "A required schema definition is missing (for a media type, response header, or array item)"
     ),
 
     /* -------- Others -------- */

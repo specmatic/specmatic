@@ -35,4 +35,8 @@ Failed to load older specification '@SPEC_PATH@' from branch 'main', due to foll
 
 >> components.schemas.PetAdoptionState.properties.adoptionLastUpdatedBy.enum
 
+    OAS0046: Enum nullability mismatch
+    Documentation: https://docs.specmatic.io/rules#oas0046
+    Summary: Nullable enums must include null in their values, and non-nullable enums must not
+
     Enum values must contain null if the enum is marked nullable
