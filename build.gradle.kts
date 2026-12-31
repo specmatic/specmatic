@@ -239,5 +239,10 @@ subprojects {
         maxParallelForks = if (System.getenv("GITHUB_WORKFLOW") != null) 2 else 4
 
         environment = System.getenv().filterKeys { it != "CI" && !it.startsWith("GITHUB_") }
+
+        if (!System.getProperty("os.name").lowercase().contains("windows")) {
+            // git can possibly hang becaose of local git config
+            environment("GIT_CONFIG_GLOBAL", "/dev/null")
+        }
     }
 }
