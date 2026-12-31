@@ -1935,19 +1935,34 @@ class OpenApiSpecificationParseTest {
 
         if (openApiVersion == OpenApiVersion.OAS30) {
             assertThat(exception.report()).isEqualToIgnoringWhitespace("""
-            >> components.schemas.EnumPattern.enum
-            Failed to parse enum. One or more enum values were parsed as null
-            This often happens in OpenAPI 3.0.x when enum values have mixed or invalid types and the parser implicitly coerces those values to null
-            Please check the enum schema and entries or mark then schema as nullable if this was intentional
+            ${
+                toViolationReportString(
+                    breadCrumb = "components.schemas.EnumPattern.enum",
+                    details = """
+                    Failed to parse enum. One or more enum values were parsed as null
+                    This often happens in OpenAPI 3.0.x when enum values have mixed or invalid types and the parser implicitly coerces those values to null
+                    Please check the enum schema and entries or mark then schema as nullable if this was intentional
+                    """.trimIndent(),
+                    OpenApiLintViolations.OAS30_ENUM_NULL_COERCION
+                )
+            }
 
-            >> components.schemas.EnumPattern.enum[1]
-            Enum values cannot contain null if the enum is not nullable
+            ${
+                toViolationReportString(
+                    breadCrumb = "components.schemas.EnumPattern.enum[1]",
+                    details = "Enum values cannot contain null if the enum is not nullable",
+                    OpenApiLintViolations.ENUM_NULLABILITY_COERCION
+                )
+            }
             """.trimIndent())
         } else {
-            assertThat(exception.report()).isEqualToIgnoringWhitespace("""
-            >> components.schemas.EnumPattern.enum[1]
-            Enum value "ABC" does not match the declared enum schema
-            """.trimIndent())
+            assertThat(exception.report()).isEqualToIgnoringWhitespace(
+                toViolationReportString(
+                    breadCrumb = "components.schemas.EnumPattern.enum[1]",
+                    details = "Enum value \"ABC\" does not match the declared enum schema",
+                    OpenApiLintViolations.ENUM_VALUE_SCHEMA_MISMATCH
+                )
+            )
         }
     }
 

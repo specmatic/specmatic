@@ -192,7 +192,11 @@ data class StringPattern (
                 )
             }
 
-            val regexSpec = collectorContext.at("pattern").safely(fallback = { null }, message = "Invalid Regex format") {
+            val regexSpec = collectorContext.at("pattern").safely(
+                fallback = { null },
+                message = "Invalid or unsupported regex format",
+                ruleViolation = OpenApiLintViolations.INVALID_REGEX_FORMAT
+            ) {
                 if (regex == null) return@safely null
                 RegExSpec(regex)
             }

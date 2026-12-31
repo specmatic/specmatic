@@ -1,5 +1,6 @@
 package io.specmatic.core.pattern
 
+import io.specmatic.conversions.OpenApiLintViolations
 import io.specmatic.conversions.lenient.CollectorContext
 import io.specmatic.core.Resolver
 import io.specmatic.core.Result
@@ -160,7 +161,10 @@ data class EnumPattern(override val pattern: AnyPattern, val nullable: Boolean) 
 
         private fun fixNullableMismatch(values: List<Value>, isNullable: Boolean, collectorContext: CollectorContext): Pair<List<Value>, Boolean> {
             if (!isNullable && values.all { it is NullValue }) {
-                collectorContext.at("enum").record("Only nullable enums can contain null, converting the enum to be nullable")
+                collectorContext.at("enum").record(
+                    message = "Only nullable enums can contain null, converting the enum to be nullable",
+                    ruleViolation = OpenApiLintViolations.ENUM_NULLABILITY_COERCION
+                )
                 return Pair(values.distinct(), true)
             }
 
@@ -181,7 +185,9 @@ data class EnumPattern(override val pattern: AnyPattern, val nullable: Boolean) 
                         else -> true
                     }
                 }
-            ).message {
+            ).violation {
+                OpenApiLintViolations.ENUM_NULLABILITY_COERCION
+            }.message {
                 if (isNullable) "Enum values must contain null if the enum is marked nullable"
                 else "Enum values cannot contain null if the enum is not nullable"
             }.orUse(
@@ -200,6 +206,7 @@ data class EnumPattern(override val pattern: AnyPattern, val nullable: Boolean) 
                 val parsedValue = runCatching { pattern.parse(value.toUnformattedString(), Resolver()) }.getOrNull()
                 collectorContext.at("enum").at(index).record(
                     message = "Enum value ${value.displayableValue()} does not match the declared enum schema",
+                    ruleViolation = OpenApiLintViolations.ENUM_VALUE_SCHEMA_MISMATCH,
                     fallbackHint = if (parsedValue != null) "Converting ${value.displayableValue()} to ${parsedValue.displayableValue()}." else "Ignoring this enum value."
                 )
                 parsedValue
@@ -207,7 +214,10 @@ data class EnumPattern(override val pattern: AnyPattern, val nullable: Boolean) 
 
             return when {
                 validValues.isEmpty() || validValues.all { it is NullValue } -> {
-                    collectorContext.record("No enum value matches the declared schema. Retaining all values and treating enum as multi-type")
+                    collectorContext.record(
+                        message = "No enum value matches the declared schema. Retaining all values and treating enum as multi-type",
+                        ruleViolation = OpenApiLintViolations.ENUM_VALUE_SCHEMA_MISMATCH
+                    )
                     values to true
                 }
                 validValues.size < values.size -> validValues to false

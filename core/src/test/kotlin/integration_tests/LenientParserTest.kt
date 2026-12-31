@@ -446,9 +446,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.IdArray") {
                         toHaveSeverity(IssueSeverity.ERROR)
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
@@ -576,9 +577,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.HeaderIdArray") {
                         toHaveSeverity(IssueSeverity.ERROR)
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
@@ -973,9 +975,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.post.requestBody.content.application/json") {
                         toHaveSeverity(IssueSeverity.WARNING)
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema.")
                     }
                 },
@@ -994,8 +997,9 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.post.requestBody.content.application/x-www-form-urlencoded") {
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No schema defined\nFallback applied: Accepting any value.")
                     }
                 },
@@ -1103,8 +1107,9 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.post.requestBody.content.multipart/form-data") {
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No schema defined\nFallback applied: Accepting any value.")
                     }
                 },
@@ -1351,8 +1356,9 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.headers.X-Request-Id") {
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No schema defined\nFallback applied: Accepting any value for this header.")
                     }
                 },
@@ -1370,9 +1376,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.headers.X-Ids.schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
@@ -1394,8 +1401,9 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.headers.HeaderId") {
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No schema defined\nFallback applied: Accepting any value for this header.")
                     }
                 },
@@ -1418,9 +1426,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.headers.HeaderIdArray.schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText("No items schema defined for array schema\nFallback applied: Treating array items as accepting any value.")
                     }
                 },
@@ -1531,9 +1540,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json") {
                         toHaveSeverity(IssueSeverity.WARNING)
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toMatchText(" No schema property defined under mediaType application/json\nFallback applied: Using a free-form object schema.")
                     }
                 },
@@ -1947,9 +1957,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.pattern") {
-                        toContainText("Invalid Regex format")
+                        toContainViolation(OpenApiLintViolations.INVALID_REGEX_FORMAT)
+                        toContainText("Invalid or unsupported regex format")
                     }
                 },
                 multiVersionLenientCase(name = "ref string invalid regex", *OpenApiVersion.allVersions()) {
@@ -1976,9 +1987,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("components.schemas.BadRegex.pattern") {
-                        toContainText("Invalid Regex format")
+                        toContainViolation(OpenApiLintViolations.INVALID_REGEX_FORMAT)
+                        toContainText("Invalid or unsupported regex format")
                     }
                 },
 
@@ -2065,8 +2077,9 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.enum") {
+                        toContainViolation(OpenApiLintViolations.ENUM_NULLABILITY_COERCION)
                         toContainText("Enum values must contain null if the enum is marked nullable")
                     }
                 },
@@ -2089,8 +2102,9 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.enum") {
+                        toContainViolation(OpenApiLintViolations.ENUM_NULLABILITY_COERCION)
                         toContainText("Enum values must contain null if the enum is marked nullable")
                     }
                 },
@@ -2121,6 +2135,7 @@ class LenientParserTest {
                         }
                     }
                     assert("components.schemas.BadEnum.enum[1]") {
+                        toContainViolation(OpenApiLintViolations.ENUM_NULLABILITY_COERCION)
                         toContainText("Enum values cannot contain null if the enum is not nullable")
                     }
                 },
@@ -2149,6 +2164,7 @@ class LenientParserTest {
                         }
                     }
                     assert("components.schemas.BadEnum.enum[1]") {
+                        toContainViolation(OpenApiLintViolations.ENUM_NULLABILITY_COERCION)
                         toContainText("Enum values cannot contain null if the enum is not nullable")
                     }
                 },
@@ -2172,12 +2188,14 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(2); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(2); totalViolations(2) }
                     assert("paths./test.get.responses.200.content.application/json.schema.enum") {
                         // OpenApi 3.0 Parser parser implicitly coerces
+                        toContainViolation(OpenApiLintViolations.OAS30_ENUM_NULL_COERCION)
                         toContainText(" Failed to parse enum. One or more enum values were parsed as null")
                     }
                     assert("paths./test.get.responses.200.content.application/json.schema.enum[1]") {
+                        toContainViolation(OpenApiLintViolations.ENUM_NULLABILITY_COERCION)
                         toMatchText("Enum values cannot contain null if the enum is not nullable\nFallback applied: Removing null from allowed enum values.")
                     }
                 },
@@ -2200,8 +2218,9 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema.enum[1]") {
+                        toContainViolation(OpenApiLintViolations.ENUM_VALUE_SCHEMA_MISMATCH)
                         toContainText("Enum value \"two\" does not match the declared enum schema")
                     }
                 },
@@ -2219,6 +2238,7 @@ class LenientParserTest {
                         }
                     }
                     assert("components.schemas.OnlyNullEnum.enum") {
+                        toContainViolation(OpenApiLintViolations.ENUM_NULLABILITY_COERCION)
                         toContainText("Only nullable enums can contain null, converting the enum to be nullable")
                     }
                 },
@@ -2234,6 +2254,7 @@ class LenientParserTest {
                         }
                     }
                     assert("components.schemas.OnlyNullEnum.enum") {
+                        toContainViolation(OpenApiLintViolations.ENUM_NULLABILITY_COERCION)
                         toContainText("Only nullable enums can contain null, converting the enum to be nullable")
                     }
                 }
@@ -2469,9 +2490,10 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(0) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
                     assert("paths./test.get.responses.200.content.application/json.schema") {
                         toHaveSeverity(IssueSeverity.ERROR)
+                        toContainViolation(OpenApiLintViolations.MISSING_SCHEMA)
                         toContainText("No items schema defined for array schema")
                     }
                 },
@@ -3133,6 +3155,7 @@ class LenientParserTest {
                     }
                     assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1) }
                     assert("components.schemas.Pet.discriminator.mapping.DOG") {
+                        toContainViolation(OpenApiLintViolations.MISSING_DISCRIMINATOR_PROPERTY)
                         toContainText("""Discriminator property "petType" is missing from schema "Dog"""")
                     }
                 }

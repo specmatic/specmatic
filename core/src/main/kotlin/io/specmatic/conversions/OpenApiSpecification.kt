@@ -1712,6 +1712,7 @@ class OpenApiSpecification(
             val headerToProcess = context.requirePojo(
                 message = { "No schema defined" },
                 fallbackHint = "Accepting any value for this header.",
+                ruleViolation = { OpenApiLintViolations.MISSING_SCHEMA },
                 extract = { resolvedHeader.schema },
                 createDefault = { Schema<Any>() }
             )
@@ -2906,6 +2907,7 @@ class OpenApiSpecification(
             isWarning = true,
             message = { "No schema property defined under mediaType $contentType" },
             fallbackHint = "Using a ${defaultSchemaDecision.second} schema.",
+            ruleViolation = { OpenApiLintViolations.MISSING_SCHEMA },
             extract = { mediaType.schema },
             createDefault = { defaultSchemaDecision.first }
         )
@@ -3093,6 +3095,7 @@ class OpenApiSpecification(
         val schemaToProcess = collectorContext.requirePojo(
             message = { "No schema defined" },
             fallbackHint = "Accepting any value.",
+            ruleViolation = { OpenApiLintViolations.MISSING_SCHEMA },
             extract = { schema },
             createDefault = { Schema<Any>() }
         )
@@ -3348,6 +3351,7 @@ class OpenApiSpecification(
         val schemaToProcess = collectorContext.requirePojo(
             message = { "No schema defined" },
             fallbackHint = "Accepting any value.",
+            ruleViolation = { OpenApiLintViolations.MISSING_SCHEMA },
             extract = { schema },
             createDefault = { Schema<Any>() }
         )
@@ -3360,6 +3364,7 @@ class OpenApiSpecification(
         val schemaToProcess = collectorContext.requirePojo(
             message = { "No schema defined" },
             fallbackHint = "Accepting any value.",
+            ruleViolation = { OpenApiLintViolations.MISSING_SCHEMA },
             extract = { schema },
             createDefault = { Schema<Any>() }
         )
@@ -3600,6 +3605,7 @@ class OpenApiSpecification(
                         """Discriminator property "$propertyName" is missing from schema "$componentName", targeted by mapping value "$value"."""
                     collectorContext.at("discriminator").at("mapping").at(value).record(
                         message = message,
+                        ruleViolation = OpenApiLintViolations.MISSING_DISCRIMINATOR_PROPERTY,
                         fallbackHint = "Leaving schema \"$componentName\" without the \"$propertyName\" discriminator constraint."
                     )
                     isValid = false
@@ -4137,7 +4143,8 @@ class OpenApiSpecification(
                 Failed to parse enum. One or more enum values were parsed as null
                 This often happens in OpenAPI 3.0.x when enum values have mixed or invalid types and the parser implicitly coerces those values to null
                 Please check the enum schema and entries or mark then schema as nullable if this was intentional
-                """.trimIndent()
+                """.trimIndent(),
+                ruleViolation = OpenApiLintViolations.OAS30_ENUM_NULL_COERCION
             )
         }
 
@@ -4398,7 +4405,8 @@ class OpenApiSpecification(
                 extract = { resolvedSchema.items },
                 createDefault = { Schema<Any>() },
                 message = { "No items schema defined for array schema" },
-                fallbackHint = "Treating array items as accepting any value."
+                fallbackHint = "Treating array items as accepting any value.",
+                ruleViolation = { OpenApiLintViolations.MISSING_SCHEMA }
             )
             QueryParameterArrayPattern(
                 listOf(toSpecmaticPattern(schema = itemsSchema, typeStack = emptyList(), collectorContext = resolvedSchemaContext.at("items"))),
@@ -4533,6 +4541,7 @@ class OpenApiSpecification(
                 val itemsSchema = collectorContext.requirePojo(
                     message = { "No items schema defined for array schema" },
                     fallbackHint = "Treating array items as accepting any value.",
+                    ruleViolation = { OpenApiLintViolations.MISSING_SCHEMA },
                     extract = { this.items },
                     createDefault = { Schema<Any>() }
                 )
