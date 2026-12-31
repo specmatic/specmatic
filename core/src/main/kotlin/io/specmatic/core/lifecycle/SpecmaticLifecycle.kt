@@ -5,6 +5,7 @@ import io.specmatic.core.SpecmaticConfig
 import io.specmatic.core.loadSpecmaticConfigOrDefaultCatching
 import io.specmatic.core.log.logger
 import io.specmatic.license.core.Executor
+import io.specmatic.license.core.LicensedProduct
 import io.specmatic.license.core.LicenseResolver
 import io.specmatic.license.core.util.LicenseConfig
 import io.specmatic.reporter.ReportTracker
@@ -20,15 +21,20 @@ object SpecmaticLifecycle {
         get() = registrar
 
     @JvmStatic
-    fun initialize(executor: Executor, args: List<String>) {
+    fun initialize(executor: Executor, selectedProductEntitlement: LicensedProduct, args: List<String>) {
         val specmaticConfigFilePath = configFilePathFrom(args)
         val specmaticConfig = loadSpecmaticConfigOrDefaultCatching(configFileName = specmaticConfigFilePath)
-        initialize(executor, specmaticConfig)
+        initialize(executor, selectedProductEntitlement, specmaticConfig)
     }
 
     @JvmStatic
-    fun initialize(executor: Executor, specmaticConfig: SpecmaticConfig = loadSpecmaticConfigOrDefaultCatching()) {
+    fun initialize(
+        executor: Executor,
+        selectedProductEntitlement: LicensedProduct,
+        specmaticConfig: SpecmaticConfig = loadSpecmaticConfigOrDefaultCatching(),
+    ) {
         synchronized(initializationLock) {
+            LicenseResolver.setSelectedProductEntitlementIfNotSet(selectedProductEntitlement)
             configureExecutor(executor)
             configureTelemetry(specmaticConfig)
 
