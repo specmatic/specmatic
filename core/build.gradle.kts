@@ -47,7 +47,7 @@ dependencies {
     implementation("com.networknt:json-schema-validator:2.0.1")
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
-    implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
+    implementation("org.jetbrains.kotlin:kotlin-reflect:2.5.0")
     implementation("com.fasterxml.jackson.core:jackson-core:2.23.1")
     implementation("com.fasterxml.jackson.core:jackson-databind:2.23.1")
 
