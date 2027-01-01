@@ -3,7 +3,7 @@ import io.specmatic.gradle.checks.registerCommandLineExceptionHandlerCheck
 plugins {
     id("java")
     kotlin("jvm")
-    kotlin("plugin.serialization") version "2.3.21"
+    kotlin("plugin.serialization") version "2.5.0"
 }
 
 dependencies {
