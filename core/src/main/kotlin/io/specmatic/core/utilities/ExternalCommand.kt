@@ -29,7 +29,7 @@ class ExternalCommand(
             val proc = procBuilder.start()
             val out = proc.inputStream.bufferedReader().readText()
             val err = proc.errorStream.bufferedReader().readText()
-            val exitCode = proc.waitFor()
+            val exitCode = proc.waitForCompletion()
 
             if (exitCode != 0)
                 throw NonZeroExitError("""Error executing $commandWithParameters${System.lineSeparator()}ERRORS: $err${System.lineSeparator()}${System.lineSeparator()}$out${System.lineSeparator()}${System.lineSeparator()}""", exitCode)
@@ -39,5 +39,21 @@ class ExternalCommand(
             throw ContractException("""Error running $commandWithParameters: ${otherExceptions.message}""",
                 exceptionCause = otherExceptions)
         }
+    }
+}
+
+/**
+ * Waits for the process to exit before propagating thread interruption.
+ *
+ * Interrupting the waiting thread does not terminate the underlying process.
+ * Deferring interruption allows callers to safely release resources, such as repository locks, without leaving a running process behind.
+ */
+internal fun Process.waitForCompletion(): Int {
+    return try {
+        waitFor()
+    } catch (interruption: InterruptedException) {
+        onExit().join()
+        Thread.currentThread().interrupt()
+        throw interruption
     }
 }

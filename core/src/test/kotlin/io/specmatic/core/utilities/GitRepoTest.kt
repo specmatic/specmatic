@@ -19,6 +19,12 @@ import java.io.File
 import java.lang.reflect.InvocationTargetException
 import java.nio.file.Files
 import java.util.UUID
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class GitRepoTest {
     @Nested
@@ -120,6 +126,65 @@ class GitRepoTest {
 
     @Nested
     inner class SynchronizationBehavior {
+        @Test
+        fun `concurrent loads of the same shallow checkout succeed`(@TempDir root: File) {
+            val remote = remoteRepository(root)
+            val workingDirectory = root.resolve("consumer")
+            val checkout = managedCheckout(workingDirectory, remote.url)
+
+            updateRemoteMain(remote, "latest contract")
+            gitRepo(remote, "main").load(workingDirectory)
+            assertThat(checkout.resolve(".git/shallow")).isFile()
+
+            val callerCount = 4
+            val barrier = CyclicBarrier(callerCount)
+            val executor = Executors.newFixedThreadPool(callerCount) { task ->
+                Thread(task).apply { isDaemon = true }
+            }
+
+            try {
+                val loads = List(callerCount) {
+                    executor.submit(Callable {
+                        val repo = gitRepo(remote, "main")
+                        // Release all callers together to encourage overlapping fetches.
+                        barrier.await(10, TimeUnit.SECONDS)
+                        repo.load(workingDirectory).single()
+                    })
+                }
+
+                val contracts = loads.map { it.get(30, TimeUnit.SECONDS) }
+                assertThat(contracts).containsExactlyElementsOf(List(callerCount) { checkout.resolve("contract.txt") })
+                assertThat(checkout.resolve("contract.txt").readText()).isEqualTo("latest contract")
+            } finally {
+                executor.shutdown()
+                if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                    executor.shutdownNow()
+                    error("Concurrent repository loads did not finish")
+                }
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = [false, true])
+        fun `independent loads wait for the checkout lock and load the latest contract`(existing: Boolean, @TempDir root: File) {
+            val remote = remoteRepository(root)
+            val working = root.resolve("consumer")
+
+            val checkout = managedCheckout(working, remote.url)
+            if (existing) gitRepo(remote, "main").load(working)
+            updateRemoteMain(remote, "latest")
+
+            val loads = runQueuedPreparations(checkout, 2) {
+                gitRepo(remote, "main").load(working).single()
+            }
+
+            assertThat(loads.first().readText()).isEqualTo("latest")
+            assertThat(loads).containsExactlyInAnyOrder(
+                checkout.resolve("contract.txt"),
+                checkout.resolve("contract.txt"),
+            )
+        }
+
         @Test
         fun `repeated loads reuse checkout and observe remote advances`(@TempDir tempDir: File) {
             val remote = remoteRepository(tempDir)

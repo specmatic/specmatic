@@ -99,7 +99,12 @@ data class GitRepo(
     private fun loadManagedRepository(workingDirectory: String): File {
         val reposBaseDir = localRepoDir(workingDirectory)
         val repositoryDirectory = resolveManagedRepoDirectory(reposBaseDir)
+        return ManagedRepositoryLock.withLock(repositoryDirectory) {
+            prepareManagedRepository(repositoryDirectory)
+        }
+    }
 
+    private fun prepareManagedRepository(repositoryDirectory: File): File {
         logger.log("Looking for a contract repo checkout at: ${repositoryDirectory.canonicalPath}")
         when {
             !repositoryDirectory.exists() -> {
@@ -113,7 +118,7 @@ data class GitRepo(
             }
         }
 
-        return cloneManagedRepository(reposBaseDir)
+        return cloneManagedRepository(repositoryDirectory.parentFile)
     }
 
     private fun resolveManagedRepoDirectory(reposBaseDir: File): File {
