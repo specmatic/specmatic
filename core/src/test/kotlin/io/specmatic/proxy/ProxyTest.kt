@@ -26,8 +26,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.fail
 import org.springframework.http.client.SimpleClientHttpRequestFactory
-import org.springframework.web.client.RestTemplate
-import org.springframework.web.client.postForEntity
+import org.springframework.web.client.RestClient
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -74,8 +73,16 @@ internal class ProxyTest {
                 val restProxy = java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("localhost", testPort(1)))
                 val requestFactory = SimpleClientHttpRequestFactory()
                 requestFactory.setProxy(restProxy)
-                val client = RestTemplate(requestFactory)
-                val response = client.postForEntity("http://localhost:${testPort()}/", "10", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(requestFactory)
+                    .build()
+
+                val response = client
+                    .post()
+                    .uri("http://localhost:${testPort()}/")
+                    .body("10")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThatNoException().isThrownBy { response.body!!.toInt() }
@@ -103,8 +110,16 @@ internal class ProxyTest {
                 val restProxy = java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("localhost", testPort(1)))
                 val requestFactory = SimpleClientHttpRequestFactory()
                 requestFactory.setProxy(restProxy)
-                val client = RestTemplate(requestFactory)
-                val response = client.postForEntity("http://localhost:${testPort()}/multiply", "10", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(requestFactory)
+                    .build()
+
+                val response = client
+                    .post()
+                    .uri("http://localhost:${testPort()}/multiply")
+                    .body("10")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThatNoException().isThrownBy { response.body!!.toInt() }
@@ -142,8 +157,15 @@ internal class ProxyTest {
                 val restProxy = java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("localhost", testPort(1)))
                 val requestFactory = SimpleClientHttpRequestFactory()
                 requestFactory.setProxy(restProxy)
-                val client = RestTemplate(requestFactory)
-                val response = client.getForEntity("http://localhost:${testPort()}/orders/5432154321", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(requestFactory)
+                    .build()
+
+                val response = client
+                    .get()
+                    .uri("http://localhost:${testPort()}/orders/5432154321")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
             }
@@ -156,8 +178,16 @@ internal class ProxyTest {
     fun `basic test of the reverse proxy`() {
         HttpStub(simpleFeature, port = testPort()).use {
             Proxy(host = "localhost", port = testPort(1), "http://localhost:${testPort()}", fakeFileWriter).use {
-                val client = RestTemplate()
-                val response = client.postForEntity("http://localhost:${testPort(1)}/", "10", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+
+                val response = client
+                    .post()
+                    .uri("http://localhost:${testPort(1)}/")
+                    .body("10")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThatNoException().isThrownBy { response.body!!.toInt() }
@@ -202,8 +232,15 @@ internal class ProxyTest {
 
         HttpStub(spec, port = testPort()).use {
             Proxy(host = "localhost", port = testPort(1), "http://localhost:${testPort()}", fakeFileWriter).use {
-                val client = RestTemplate()
-                client.getForEntity("http://localhost:${testPort(1)}/da ta", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+
+                client
+                    .get()
+                    .uri("http://localhost:${testPort(1)}/da ta")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
         }
 
@@ -270,11 +307,25 @@ internal class ProxyTest {
                 """.trimIndent()
 
             val stubResponse =
-                RestTemplate().postForEntity<String>(stub.endPoint + "/_specmatic/expectations", expectation)
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(stub.endPoint + "/_specmatic/expectations")
+                    .body(expectation)
+                    .retrieve()
+                    .toEntity(String::class.java)
+
             assertThat(stubResponse.statusCode.value()).isEqualTo(200)
 
             Proxy(host = "localhost", port = testPort(1), stub.endPoint, fakeFileWriter, requestObserver = requestObserver).use {
-                val response = RestTemplate().getForEntity("http://localhost:${testPort(1)}/info", String::class.java)
+                val response = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .get()
+                    .uri("http://localhost:${testPort(1)}/info")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThat(response.body).isEqualTo("Visit /info")
@@ -292,8 +343,16 @@ internal class ProxyTest {
     fun `should not include standard http headers in the generated specification`() {
         HttpStub(simpleFeature, port = testPort()).use {
             Proxy(host = "localhost", port = testPort(1), "http://localhost:${testPort()}", fakeFileWriter).use {
-                val client = RestTemplate()
-                val response = client.postForEntity("http://localhost:${testPort(1)}/", "10", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+
+                val response = client
+                    .post()
+                    .uri("http://localhost:${testPort(1)}/")
+                    .body("10")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThatNoException().isThrownBy { response.body!!.toInt() }
@@ -374,8 +433,15 @@ internal class ProxyTest {
     fun `should not include a body for GET requests with no body`() {
         HttpStub(simpleFeature, port = testPort()).use {
             Proxy(host = "localhost", port = testPort(1), "http://localhost:${testPort()}", fakeFileWriter).use {
-                val client = RestTemplate()
-                val response = client.getForEntity("http://localhost:${testPort(1)}/", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+
+                val response = client
+                    .get()
+                    .uri("http://localhost:${testPort(1)}/")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThatNoException().isThrownBy { response.body!!.toInt() }
@@ -416,8 +482,15 @@ internal class ProxyTest {
 
         HttpStub(featureWithHTMLResponse, port = testPort()).use {
             Proxy(host = "localhost", port = testPort(1), "http://localhost:${testPort()}", fakeFileWriter).use {
-                val client = RestTemplate()
-                client.getForEntity("http://localhost:${testPort(1)}/", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+
+                client
+                    .get()
+                    .uri("http://localhost:${testPort(1)}/")
+                    .retrieve()
+                    .toEntity(String::class.java)
             }
         }
 
@@ -432,13 +505,23 @@ internal class ProxyTest {
     fun `should return health status as UP if the actuator health endpoint is hit`() {
         HttpStub(simpleFeature, port = testPort()).use {
             Proxy(host = "localhost", port = testPort(1), "http://localhost:${testPort(1)}", fakeFileWriter).use {
-                val client = RestTemplate()
-                val legacyHealthCheckResponse = client.getForEntity("http://localhost:${testPort(1)}/actuator/health", Map::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+
+                val legacyHealthCheckResponse = client
+                    .get()
+                    .uri("http://localhost:${testPort(1)}/actuator/health")
+                    .retrieve()
+                    .toEntity(Map::class.java)
 
                 assertThat(legacyHealthCheckResponse.statusCode.value()).isEqualTo(200)
                 assertThat(legacyHealthCheckResponse.body).isEqualTo(mapOf("status" to "UP"))
-
-                val healthCheckResponse = client.getForEntity("http://localhost:${testPort(1)}/_specmatic/health", Map::class.java)
+                val healthCheckResponse = client
+                    .get()
+                    .uri("http://localhost:${testPort(1)}/_specmatic/health")
+                    .retrieve()
+                    .toEntity(Map::class.java)
 
                 assertThat(healthCheckResponse.statusCode.value()).isEqualTo(200)
                 assertThat(healthCheckResponse.body).isEqualTo(mapOf("status" to "UP"))
@@ -453,10 +536,22 @@ internal class ProxyTest {
                 val restProxy = java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("localhost", testPort(1)))
                 val requestFactory = SimpleClientHttpRequestFactory()
                 requestFactory.setProxy(restProxy)
-                val client = RestTemplate(requestFactory)
-                client.postForEntity("http://localhost:${testPort()}/multiply", "10", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(requestFactory)
+                    .build()
 
-                val response = client.postForEntity<String>("http://localhost:${testPort(1)}/_specmatic/proxy/dump")
+                client
+                    .post()
+                    .uri("http://localhost:${testPort()}/multiply")
+                    .body("10")
+                    .retrieve()
+                    .toEntity(String::class.java)
+
+                val response = client
+                    .post()
+                    .uri("http://localhost:${testPort(1)}/_specmatic/proxy/dump")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(202)
                 assertThat(response.body).isEqualTo("Dump process of spec and examples has started in the background")
@@ -511,15 +606,31 @@ internal class ProxyTest {
                 """.trimIndent()
 
             val stubResponse =
-                RestTemplate().postForEntity<String>(stub.endPoint + "/_specmatic/expectations", expectation)
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(stub.endPoint + "/_specmatic/expectations")
+                    .body(expectation)
+                    .retrieve()
+                    .toEntity(String::class.java)
+
             assertThat(stubResponse.statusCode.value()).isEqualTo(200)
 
             Proxy(host = "localhost", port = testPort(1), stub.endPoint, fakeFileWriter, timeoutInMilliseconds = 5000).use {
                 val restProxy = java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("localhost", testPort(1)))
                 val requestFactory = SimpleClientHttpRequestFactory()
                 requestFactory.setProxy(restProxy)
-                val client = RestTemplate(requestFactory)
-                val response = client.postForEntity("http://localhost:${testPort()}/", "10", String::class.java)
+                val client = RestClient.builder()
+                    .requestFactory(requestFactory)
+                    .build()
+
+                val response = client
+                    .post()
+                    .uri("http://localhost:${testPort()}/")
+                    .body("10")
+                    .retrieve()
+                    .toEntity(String::class.java)
 
                 assertThat(response.statusCode.value()).isEqualTo(200)
                 assertThatNoException().isThrownBy { response.body!!.toInt() }
@@ -547,7 +658,15 @@ internal class ProxyTest {
                 """.trimIndent()
 
             val stubResponse =
-                RestTemplate().postForEntity<String>(fake.endPoint + "/_specmatic/expectations", expectation)
+                RestClient.builder()
+                    .requestFactory(SimpleClientHttpRequestFactory())
+                    .build()
+                    .post()
+                    .uri(fake.endPoint + "/_specmatic/expectations")
+                    .body(expectation)
+                    .retrieve()
+                    .toEntity(String::class.java)
+
             assertThat(stubResponse.statusCode.value()).isEqualTo(200)
 
             assertThrows<Exception> {
@@ -555,8 +674,16 @@ internal class ProxyTest {
                     val restProxy = java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress("localhost", testPort(1)))
                     val requestFactory = SimpleClientHttpRequestFactory()
                     requestFactory.setProxy(restProxy)
-                    val client = RestTemplate(requestFactory)
-                    client.postForEntity("http://localhost:${testPort()}/", "10", String::class.java)
+                    val client = RestClient.builder()
+                        .requestFactory(requestFactory)
+                        .build()
+
+                    client
+                        .post()
+                        .uri("http://localhost:${testPort()}/")
+                        .body("10")
+                        .retrieve()
+                        .toEntity(String::class.java)
                 }
             }
         }

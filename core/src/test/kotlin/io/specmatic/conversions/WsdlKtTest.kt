@@ -18,10 +18,10 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
-import org.springframework.web.client.RestTemplate
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.web.client.RestClient
 import java.io.File
 import java.net.URI
 import java.util.function.Consumer
@@ -238,24 +238,32 @@ Scenario: test request returns test response
 
             val headers = HttpHeaders()
             headers.add("SOAPAction", """"http://specmatic.io/SOAPService/SimpleOperation"""")
-            val response = RestTemplate().exchange(
-                URI.create("http://localhost:9000/SOAPService/SimpleSOAP"),
-                HttpMethod.POST,
-                HttpEntity(soapRequest, headers),
-                String::class.java
-            )
-            assertThat(response.statusCodeValue).isEqualTo(200)
+            val response = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+                .method(HttpMethod.POST)
+                .uri(URI.create("http://localhost:9000/SOAPService/SimpleSOAP"))
+                .headers { it.addAll(headers) }
+                .body(soapRequest)
+                .retrieve()
+                .toEntity(String::class.java)
+
+            assertThat(response.statusCode.value()).isEqualTo(200)
             assertThat(response.body)
                 .matches("""<soapenv:Envelope xmlns:qr="http://specmatic.io/SOAPService/" xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><soapenv:Header/><soapenv:Body><qr:SimpleResponse>[A-Z]*</qr:SimpleResponse></soapenv:Body></soapenv:Envelope>""")
 
             val testRequest =
                 """<soapenv:Envelope xmlns:qr="http://specmatic.io/SOAPService/" xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><soapenv:Header/><soapenv:Body><qr:SimpleRequest>test request</qr:SimpleRequest></soapenv:Body></soapenv:Envelope>"""
-            val testResponse = RestTemplate().exchange(
-                URI.create("http://localhost:9000/SOAPService/SimpleSOAP"),
-                HttpMethod.POST,
-                HttpEntity(testRequest, headers),
-                String::class.java
-            )
+            val testResponse = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+                .method(HttpMethod.POST)
+                .uri(URI.create("http://localhost:9000/SOAPService/SimpleSOAP"))
+                .headers { it.addAll(headers) }
+                .body(testRequest)
+                .retrieve()
+                .toEntity(String::class.java)
+
             assertThat(testResponse.body)
                 .matches("""<soapenv:Envelope xmlns:qr="http://specmatic.io/SOAPService/" xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><soapenv:Header/><soapenv:Body><qr:SimpleResponse>test response</qr:SimpleResponse></soapenv:Body></soapenv:Envelope>""")
         }

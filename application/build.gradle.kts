@@ -3,7 +3,7 @@ import io.specmatic.gradle.checks.registerCommandLineExceptionHandlerCheck
 plugins {
     id("java")
     kotlin("jvm")
-    kotlin("plugin.serialization") version "2.3.21"
+    kotlin("plugin.serialization") version "2.4.21"
 }
 
 dependencies {
@@ -11,9 +11,6 @@ dependencies {
         exclude(group = "commons-logging", module = "commons-logging")
         exclude(group = "io.swagger.parser.v3", module = "swagger-parser")
     }
-
-    implementation("joda-time:joda-time:2.15.1")
-    implementation("net.minidev:json-smart:2.6.1")
 
     implementation("com.ezylang:EvalEx:3.8.0")
     implementation("com.arakelian:java-jq:2.0.0")
@@ -23,9 +20,9 @@ dependencies {
     implementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
 
     implementation("info.picocli:picocli:4.7.7")
-    implementation("io.ktor:ktor-client-core-jvm:2.3.13")
-    implementation("io.ktor:ktor-network-tls-jvm:2.3.13")
-    implementation("io.ktor:ktor-network-tls-certificates-jvm:2.3.13")
+    implementation("io.ktor:ktor-client-core-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-network-tls-jvm:${project.property("ktorVersion")}")
+    implementation("io.ktor:ktor-network-tls-certificates-jvm:${project.property("ktorVersion")}")
 
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")
 
@@ -40,13 +37,11 @@ dependencies {
     implementation(project(":junit5-support"))
     implementation(project(":specmatic-mcp"))
 
-    implementation("io.ktor:ktor-client-cio-jvm:2.3.13")
+    implementation("io.ktor:ktor-client-cio-jvm:${project.property("ktorVersion")}")
     implementation("io.swagger.parser.v3:swagger-parser:${project.property("swaggerParserVersion")}")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0")
     implementation("io.modelcontextprotocol.sdk:mcp-core:1.1.4")
     implementation("io.modelcontextprotocol.sdk:mcp-json-jackson2:1.1.4")
-    // MCP 1.1.4 still requests Reactor 3.7.0. Publish the patched version to Maven consumers.
-    implementation("io.projectreactor:reactor-core:3.8.10")
 
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.21")
 
@@ -57,7 +52,21 @@ dependencies {
     testImplementation("com.ginsberg:junit5-system-exit:2.0.3")
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
     testImplementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
-    testImplementation("io.kotest:kotest-assertions-core-jvm:6.2.7")
+    testImplementation("io.kotest:kotest-assertions-core-jvm:6.3.0")
+
+    /* Pinned Dependencies */
+
+    // Reason: CVE-2026-113602 | Affected: < 2.6.1
+    // Introduced by:
+    // - com.jayway.jsonpath:json-path
+    // - io.zenwave360:json-schema-ref-parser-jvm
+    implementation("net.minidev:json-smart:2.6.1")
+
+    // Reason: CVE-2026-47857, CVE-2026-47863
+    // Affected: <= 3.4.41, 3.5.0–3.7.19, 3.8.0–3.8.6
+    // Introduced by:
+    // - io.modelcontextprotocol.sdk:mcp-core
+    implementation("io.projectreactor:reactor-core:3.9.1")
 }
 
 val junit5SystemExitArgumentProvider = objects.newInstance<JUnit5SystemExitArgumentProvider>().apply {

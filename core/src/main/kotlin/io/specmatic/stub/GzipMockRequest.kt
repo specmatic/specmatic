@@ -2,10 +2,11 @@ package io.specmatic.stub
 
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
-import io.ktor.server.application.ApplicationCall
-import io.ktor.server.request.ApplicationRequest
+import io.ktor.server.application.PipelineCall
+import io.ktor.server.request.PipelineRequest
 import io.ktor.util.appendFiltered
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.counted
 import io.ktor.utils.io.discard
 import io.ktor.utils.io.jvm.javaio.toInputStream
 import io.ktor.utils.io.writeFully
@@ -18,7 +19,7 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.util.zip.GZIPInputStream
 
-internal suspend fun mockHttpRequest(call: ApplicationCall): HttpRequest {
+internal suspend fun mockHttpRequest(call: PipelineCall): HttpRequest {
     val contentCodings = call.request.headers.getAll(HttpHeaders.ContentEncoding)
     if (contentCodings?.singleOrNull()?.trim()?.equals("gzip", ignoreCase = true) != true) {
         return ktorHttpRequestToHttpRequest(call)
@@ -43,7 +44,7 @@ internal suspend fun mockHttpRequest(call: ApplicationCall): HttpRequest {
                         }
                     }
                 }
-            }.channel
+            }.channel.counted()
 
             try {
                 val request = ktorHttpRequestToHttpRequest(DecodedGzipCall(call, decoded))
@@ -64,12 +65,18 @@ internal suspend fun mockHttpRequest(call: ApplicationCall): HttpRequest {
     }
 }
 
-internal class DecodedGzipCall(call: ApplicationCall, decoded: ByteReadChannel) : ApplicationCall by call {
-    override val request: ApplicationRequest = object : ApplicationRequest by call.request {
-        override val call: ApplicationCall get() = this@DecodedGzipCall
+internal class DecodedGzipCall(private val originalCall: PipelineCall, decoded: ByteReadChannel) : PipelineCall {
+    override val response get() = originalCall.response
+    override val parameters get() = originalCall.parameters
+    override val attributes get() = originalCall.attributes
+    override val application get() = originalCall.application
+    override val coroutineContext get() = originalCall.coroutineContext
+
+    override val request: PipelineRequest = object : PipelineRequest by originalCall.request {
+        override val call: PipelineCall get() = this@DecodedGzipCall
 
         override val headers: Headers = Headers.build {
-            appendFiltered(call.request.headers) { name, _ ->
+            appendFiltered(originalCall.request.headers) { name, _ ->
                 !name.equals(HttpHeaders.ContentEncoding, ignoreCase = true) &&
                     !name.equals(HttpHeaders.ContentLength, ignoreCase = true)
             }

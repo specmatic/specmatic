@@ -7,12 +7,13 @@ import io.ktor.http.content.*
 import io.ktor.server.application.*
 import io.ktor.server.engine.*
 import io.ktor.server.netty.*
-import io.ktor.server.plugins.cors.*
+import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.doublereceive.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.util.*
 import io.ktor.util.pipeline.*
+import io.ktor.utils.io.readBuffer
 import io.specmatic.conversions.OpenApiSpecification
 import io.specmatic.conversions.convertPathParameterStyle
 import io.swagger.v3.core.util.Yaml
@@ -105,14 +106,18 @@ import io.netty.handler.codec.http2.Http2SecurityUtil
 import io.specmatic.core.lifecycle.SpecmaticLifecycle
 import io.specmatic.core.utilities.FileAssociation
 import io.specmatic.license.core.Executor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.BroadcastChannel
-import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.coroutines.channels.broadcast
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.withContext
+import kotlinx.io.readByteArray
 import java.io.File
 import java.io.Writer
 import java.net.InetAddress
@@ -319,7 +324,7 @@ class HttpStub(
 
     private val sseBuffer: SSEBuffer = SSEBuffer()
 
-    private val broadcastChannels: Vector<BroadcastChannel<SseEvent>> = Vector(50, 10)
+    private val broadcastChannels: Vector<Channel<SseEvent>> = Vector(50, 10)
 
     private val requestInterceptors: MutableList<FileAssociation<RequestInterceptor>> = mutableListOf()
 
@@ -345,217 +350,214 @@ class HttpStub(
         }
     }
 
-    private val environment = applicationEngineEnvironment {
-        module {
-            install(DoubleReceive) {
-                excludeFromCache { call, _ -> call is DecodedGzipCall }
-            }
-            configure(CORS)
+    private fun Application.configureHttpStubModule() {
+        install(DoubleReceive) {
+            excludeFromCache { call, _ -> call is DecodedGzipCall }
+        }
+        configureCors()
 
-            intercept(ApplicationCallPipeline.Call) {
-                val httpLogMessage = HttpLogMessage(
-                    targetServer = targetServerForPort(call.request.local.localPort),
-                    prettyPrint = prettyPrint,
-                )
-                var transformedResponse: HttpResponse? = null
-                var swaggerSpecSummary: String? = null
-                var shouldRedactSwaggerSpecResponseInLogs = false
-                var responseInterceptorResults: List<InterceptorResult<HttpResponse>> = emptyList()
+        intercept(ApplicationCallPipeline.Call) {
+            val httpLogMessage = HttpLogMessage(
+                targetServer = targetServerForPort(call.request.local.localPort),
+                prettyPrint = prettyPrint,
+            )
+            var transformedResponse: HttpResponse? = null
+            var swaggerSpecSummary: String? = null
+            var shouldRedactSwaggerSpecResponseInLogs = false
+            var responseInterceptorResults: List<InterceptorResult<HttpResponse>> = emptyList()
 
-                try {
-                    val requestBaseUrl = "${call.request.local.scheme}://${call.request.local.localHost}:${call.request.local.localPort}"
-                    val requestUrlPath = call.request.path()
-                    val defaultBaseUrl = endPointFromHostAndPort(host, port, keyDataRegistry.hasAny())
-                    val rawHttpRequest = mockHttpRequest(call).also {
-                        if (it.isHealthCheckRequest()) return@intercept
-                    }
-
-                    val (httpRequest, requestInterceptorResults) = applyRequestInterceptors(
-                        rawHttpRequest = rawHttpRequest,
-                        baseUrl = requestBaseUrl,
-                        defaultBaseUrl = defaultBaseUrl,
-                        urlPath = requestUrlPath
-                    )
-                    val requestInterceptorErrors = requestInterceptorResults.flatMap { it.errors }
-
-                    LicenseResolver.utilize(
-                        product = LicensedProduct.OPEN_SOURCE,
-                        feature = SpecmaticFeature.MOCK,
-                        protocol = listOf(httpRequest.protocol),
-                    )
-
-                    // Add the decoded request to the log message
-                    httpLogMessage.addRequestWithCurrentTime(httpRequest)
-
-                    // Log the original request if it was transformed
-                    if (httpRequest != rawHttpRequest) {
-                        logger.log("")
-                        logger.log("--------------------")
-                        logger.log("Request before hook processing:")
-                        logger.log(rawHttpRequest.toLogString(prettyPrint = prettyPrint).prependIndent("  "))
-                    }
-
-                    // Log request hook responseInterceptorErrors if any occurred
-                    if (requestInterceptorErrors.isNotEmpty()) {
-                        logger.boundary()
-                        logger.log("--------------------")
-                        logger.log("Request adapter errors:")
-                        logger.log(InterceptorErrors(requestInterceptorErrors).toString().prependIndent("  "))
-                    }
-
-                    if(requestInterceptorResults.isNotEmpty()) {
-                        httpLogMessage.addPreHookRequestWithCurrentTime(
-                            requestInterceptorResults.first().copy(
-                                errors = requestInterceptorErrors
-                            )
-                        )
-                    }
-
-                    val responseFromRequestHandler =
-                        requestHandlers.firstNotNullOfOrNull { it.handleRequest(httpRequest, requestBaseUrl) }
-                    val immediateResponse = when {
-                        isFetchLogRequest(httpRequest) -> handleFetchLogRequest().copy(isInternalStubPath = true)
-                        isFetchLoadLogRequest(httpRequest) -> handleFetchLoadLogRequest().copy(isInternalStubPath = true)
-                        isFetchContractsRequest(httpRequest) -> handleFetchContractsRequest().copy(isInternalStubPath = true)
-                        isSwaggerSpecRequest(httpRequest) -> {
-                            shouldRedactSwaggerSpecResponseInLogs = true
-                            handleFetchSwaggerSpecRequest(httpRequest).also {
-                                swaggerSpecSummary = if (it.response.status == HttpStatusCode.Conflict.value) {
-                                    SWAGGER_SPEC_NOT_AVAILABLE_MESSAGE
-                                } else {
-                                    val specPath = it.contractPath.takeIf(String::isNotBlank) ?: "unknown-openapi-spec"
-                                    "(specification in $specPath was returned)"
-                                }
-                            }.copy(isInternalStubPath = true)
-                        }
-                        responseFromRequestHandler != null -> responseFromRequestHandler
-                        isExpectationCreation(httpRequest) -> handleExpectationCreationRequest(httpRequest).copy(isInternalStubPath = true)
-                        isSseExpectationCreation(httpRequest) -> handleSseExpectationCreationRequest(httpRequest).copy(isInternalStubPath = true)
-                        isFlushTransientStubsRequest(httpRequest) -> handleFlushTransientStubsRequest(httpRequest).copy(isInternalStubPath = true)
-                        else -> null
-                    }
-
-                    val (httpStubResponse, matchedRequest) = immediateResponse?.let { it to null } ?: run {
-                        val selection = serveStubResponse(httpRequest, baseUrl = requestBaseUrl, defaultBaseUrl = defaultBaseUrl, urlPath = requestUrlPath)
-                        if (selection.result is NotStubbed) httpLogMessage.addResult(selection.result.stubResult)
-                        selection.result.response to selection.matchedRequest
-                    }
-
-                    if (httpStubResponse.mock?.terminateConnection == true) {
-                        httpLogMessage.addResponse(httpStubResponse.withResponse(HttpResponse.TERMINATED))
-                        val connectionClosed = CompletableFuture<Unit>()
-                        val afterFixtures = matchedRequest?.let { request ->
-                            connectionClosed.thenCompose {
-                                afterFixtureRunner.start(request, httpStubResponse, HttpResponse.TERMINATED)
-                                    ?: CompletableFuture.completedFuture(null)
-                            }
-                        }
-
-                        addCtrfTestResultRecord(httpLogMessage, httpRequest, HttpResponse.TERMINATED, httpStubResponse, afterFixtures)
-                        MockEvent(httpLogMessage, terminatedConnection = true).let { event -> listeners.forEach { it.onRespond(event) } }
-                        log(httpLogMessage)
-                        terminateConnection(call, connectionClosed)
-                        return@intercept
-                    }
-
-                    val (httpResponse, responseInterceptorResultsList) = applyResponseInterceptors(
-                        httpRequest = httpRequest,
-                        httpResponse = httpStubResponse.response,
-                        specFile = httpStubResponse.contractPath.takeUnless(String::isBlank)?.let(::File)
-                    )
-                    responseInterceptorResults = responseInterceptorResultsList
-
-                    // Store encoded response for later logging if different
-                    transformedResponse =
-                        if (httpResponse != httpStubResponse.response) httpResponse.adjustPayloadForContentType() else null
-
-                    if (httpRequest.path!!.startsWith("""/features/default""")) {
-                        handleSse(httpRequest, this@HttpStub, this)
-                    } else {
-                        val updatedHttpStubResponse = httpStubResponse.copy(response = httpResponse)
-                        respondToKtorHttpResponse(
-                            call,
-                            updatedHttpStubResponse.response,
-                            updatedHttpStubResponse.delayInMilliSeconds,
-                            specmaticConfigInstance,
-                            updatedHttpStubResponse.contractPath
-                        )
-                        // Add the original response (before encoding) to the log message
-                        val stubResponseToLog = if (shouldRedactSwaggerSpecResponseInLogs) {
-                            val summary = swaggerSpecSummary ?: "returned spec"
-                            httpStubResponse.copy(response = redactedSwaggerSpecResponse(httpStubResponse.response, summary))
-                        } else {
-                            httpStubResponse
-                        }
-                        httpLogMessage.addResponse(stubResponseToLog)
-                    }
-
-                    if (httpStubResponse.isInternalStubPath.not()) {
-                        val afterFixtures = matchedRequest?.let { afterFixtureRunner.start(it, httpStubResponse, httpResponse) }
-                        addCtrfTestResultRecord(httpLogMessage, httpRequest, httpResponse, httpStubResponse, afterFixtures)
-                    }
-                } catch (e: ContractException) {
-                    val response = badRequest(e.report())
-                    httpLogMessage.addResponseWithCurrentTime(response)
-                    httpLogMessage.scenario = e.scenario as? Scenario
-                    httpLogMessage.addException(e)
-                    respondToKtorHttpResponse(call, response)
-                } catch (e: CouldNotParseRequest) {
-                    httpLogMessage.addRequestWithCurrentTime(defensivelyExtractedRequestForLogging(call))
-                    val response = badRequest("Could not parse request")
-                    httpLogMessage.addResponseWithCurrentTime(response)
-                    httpLogMessage.addException(e)
-                    respondToKtorHttpResponse(call, response)
-                } catch (e: Throwable) {
-                    val response = internalServerError(exceptionCauseMessage(e) + "\n\n" + e.stackTraceToString())
-                    httpLogMessage.addResponseWithCurrentTime(response)
-                    httpLogMessage.addException(Exception(e))
-                    respondToKtorHttpResponse(call, response)
+            try {
+                val requestBaseUrl = "${call.request.local.scheme}://${call.request.local.localHost}:${call.request.local.localPort}"
+                val requestUrlPath = call.request.path()
+                val defaultBaseUrl = endPointFromHostAndPort(host, port, keyDataRegistry.hasAny())
+                val rawHttpRequest = mockHttpRequest(call).also {
+                    if (it.isHealthCheckRequest()) return@intercept
                 }
 
-                swaggerSpecSummary?.let { log(StringLog(it)) }
-                log(httpLogMessage)
+                val (httpRequest, requestInterceptorResults) = applyRequestInterceptors(
+                    rawHttpRequest = rawHttpRequest,
+                    baseUrl = requestBaseUrl,
+                    defaultBaseUrl = defaultBaseUrl,
+                    urlPath = requestUrlPath
+                )
+                val requestInterceptorErrors = requestInterceptorResults.flatMap { it.errors }
 
-                val responseErrors = responseInterceptorResults.flatMap { it.errors }
+                LicenseResolver.utilize(
+                    product = LicensedProduct.OPEN_SOURCE,
+                    feature = SpecmaticFeature.MOCK,
+                    protocol = listOf(httpRequest.protocol),
+                )
 
-                // Log the response after hook processing if it was transformed
-                if (!shouldRedactSwaggerSpecResponseInLogs) transformedResponse?.let {
+                // Add the decoded request to the log message
+                httpLogMessage.addRequestWithCurrentTime(httpRequest)
+
+                // Log the original request if it was transformed
+                if (httpRequest != rawHttpRequest) {
                     logger.log("")
                     logger.log("--------------------")
-                    logger.log("Response after adapter processing:")
-                    logger.log(it.toLogString(prettyPrint = prettyPrint).prependIndent("  "))
+                    logger.log("Request before hook processing:")
+                    logger.log(rawHttpRequest.toLogString(prettyPrint = prettyPrint).prependIndent("  "))
                 }
 
-                // Log response hook errors if any occurred
-                if (responseErrors.isNotEmpty()) {
+                // Log request hook responseInterceptorErrors if any occurred
+                if (requestInterceptorErrors.isNotEmpty()) {
                     logger.boundary()
                     logger.log("--------------------")
-                    logger.log("Response adapter errors:")
-                    logger.log(InterceptorErrors(responseErrors).toString().prependIndent("  "))
+                    logger.log("Request adapter errors:")
+                    logger.log(InterceptorErrors(requestInterceptorErrors).toString().prependIndent("  "))
                 }
 
-                if (responseInterceptorResults.isNotEmpty()) {
-                    httpLogMessage.addPostHookResponseWithCurrentTime(
-                        responseInterceptorResults.last().copy(
-                            processedValue = transformedResponse,
-                            errors = responseErrors
+                if(requestInterceptorResults.isNotEmpty()) {
+                    httpLogMessage.addPreHookRequestWithCurrentTime(
+                        requestInterceptorResults.first().copy(
+                            errors = requestInterceptorErrors
                         )
                     )
                 }
 
-                if (!httpLogMessage.isInternalControlRequestForMockEvent()) {
-                    MockEvent(httpLogMessage).let { event -> listeners.forEach { it.onRespond(event) } }
+                val responseFromRequestHandler =
+                    requestHandlers.firstNotNullOfOrNull { it.handleRequest(httpRequest, requestBaseUrl) }
+                val immediateResponse = when {
+                    isFetchLogRequest(httpRequest) -> handleFetchLogRequest().copy(isInternalStubPath = true)
+                    isFetchLoadLogRequest(httpRequest) -> handleFetchLoadLogRequest().copy(isInternalStubPath = true)
+                    isFetchContractsRequest(httpRequest) -> handleFetchContractsRequest().copy(isInternalStubPath = true)
+                    isSwaggerSpecRequest(httpRequest) -> {
+                        shouldRedactSwaggerSpecResponseInLogs = true
+                        handleFetchSwaggerSpecRequest(httpRequest).also {
+                            swaggerSpecSummary = if (it.response.status == HttpStatusCode.Conflict.value) {
+                                SWAGGER_SPEC_NOT_AVAILABLE_MESSAGE
+                            } else {
+                                val specPath = it.contractPath.takeIf(String::isNotBlank) ?: "unknown-openapi-spec"
+                                "(specification in $specPath was returned)"
+                            }
+                        }.copy(isInternalStubPath = true)
+                    }
+                    responseFromRequestHandler != null -> responseFromRequestHandler
+                    isExpectationCreation(httpRequest) -> handleExpectationCreationRequest(httpRequest).copy(isInternalStubPath = true)
+                    isSseExpectationCreation(httpRequest) -> handleSseExpectationCreationRequest(httpRequest).copy(isInternalStubPath = true)
+                    isFlushTransientStubsRequest(httpRequest) -> handleFlushTransientStubsRequest(httpRequest).copy(isInternalStubPath = true)
+                    else -> null
                 }
+
+                val (httpStubResponse, matchedRequest) = immediateResponse?.let { it to null } ?: run {
+                    val selection = serveStubResponse(httpRequest, baseUrl = requestBaseUrl, defaultBaseUrl = defaultBaseUrl, urlPath = requestUrlPath)
+                    if (selection.result is NotStubbed) httpLogMessage.addResult(selection.result.stubResult)
+                    selection.result.response to selection.matchedRequest
+                }
+
+                if (httpStubResponse.mock?.terminateConnection == true) {
+                    httpLogMessage.addResponse(httpStubResponse.withResponse(HttpResponse.TERMINATED))
+                    val connectionClosed = CompletableFuture<Unit>()
+                    val afterFixtures = matchedRequest?.let { request ->
+                        connectionClosed.thenCompose {
+                            afterFixtureRunner.start(request, httpStubResponse, HttpResponse.TERMINATED)
+                                ?: CompletableFuture.completedFuture(null)
+                        }
+                    }
+
+                    addCtrfTestResultRecord(httpLogMessage, httpRequest, HttpResponse.TERMINATED, httpStubResponse, afterFixtures)
+                    MockEvent(httpLogMessage, terminatedConnection = true).let { event -> listeners.forEach { it.onRespond(event) } }
+                    log(httpLogMessage)
+                    terminateConnection(call, connectionClosed)
+                    return@intercept
+                }
+
+                val (httpResponse, responseInterceptorResultsList) = applyResponseInterceptors(
+                    httpRequest = httpRequest,
+                    httpResponse = httpStubResponse.response,
+                    specFile = httpStubResponse.contractPath.takeUnless(String::isBlank)?.let(::File)
+                )
+                responseInterceptorResults = responseInterceptorResultsList
+
+                // Store encoded response for later logging if different
+                transformedResponse =
+                    if (httpResponse != httpStubResponse.response) httpResponse.adjustPayloadForContentType() else null
+
+                if (httpRequest.path!!.startsWith("""/features/default""")) {
+                    handleSse(httpRequest, this@HttpStub, call)
+                } else {
+                    val updatedHttpStubResponse = httpStubResponse.copy(response = httpResponse)
+                    respondToKtorHttpResponse(
+                        call,
+                        updatedHttpStubResponse.response,
+                        updatedHttpStubResponse.delayInMilliSeconds,
+                        specmaticConfigInstance,
+                        updatedHttpStubResponse.contractPath
+                    )
+                    // Add the original response (before encoding) to the log message
+                    val stubResponseToLog = if (shouldRedactSwaggerSpecResponseInLogs) {
+                        val summary = swaggerSpecSummary ?: "returned spec"
+                        httpStubResponse.copy(response = redactedSwaggerSpecResponse(httpStubResponse.response, summary))
+                    } else {
+                        httpStubResponse
+                    }
+                    httpLogMessage.addResponse(stubResponseToLog)
+                }
+
+                if (httpStubResponse.isInternalStubPath.not()) {
+                    val afterFixtures = matchedRequest?.let { afterFixtureRunner.start(it, httpStubResponse, httpResponse) }
+                    addCtrfTestResultRecord(httpLogMessage, httpRequest, httpResponse, httpStubResponse, afterFixtures)
+                }
+            } catch (e: ContractException) {
+                val response = badRequest(e.report())
+                httpLogMessage.addResponseWithCurrentTime(response)
+                httpLogMessage.scenario = e.scenario as? Scenario
+                httpLogMessage.addException(e)
+                respondToKtorHttpResponse(call, response)
+            } catch (e: CouldNotParseRequest) {
+                httpLogMessage.addRequestWithCurrentTime(defensivelyExtractedRequestForLogging(call))
+                val response = badRequest("Could not parse request")
+                httpLogMessage.addResponseWithCurrentTime(response)
+                httpLogMessage.addException(e)
+                respondToKtorHttpResponse(call, response)
+            } catch (e: Throwable) {
+                if (e is CancellationException) currentCoroutineContext().ensureActive()
+                val response = internalServerError(exceptionCauseMessage(e) + "\n\n" + e.stackTraceToString())
+                httpLogMessage.addResponseWithCurrentTime(response)
+                httpLogMessage.addException(Exception(e))
+                respondToKtorHttpResponse(call, response)
             }
 
-            configureHealthCheckModule()
+            swaggerSpecSummary?.let { log(StringLog(it)) }
+            log(httpLogMessage)
+
+            val responseErrors = responseInterceptorResults.flatMap { it.errors }
+
+            // Log the response after hook processing if it was transformed
+            if (!shouldRedactSwaggerSpecResponseInLogs) transformedResponse?.let {
+                logger.log("")
+                logger.log("--------------------")
+                logger.log("Response after adapter processing:")
+                logger.log(it.toLogString(prettyPrint = prettyPrint).prependIndent("  "))
+            }
+
+            // Log response hook errors if any occurred
+            if (responseErrors.isNotEmpty()) {
+                logger.boundary()
+                logger.log("--------------------")
+                logger.log("Response adapter errors:")
+                logger.log(InterceptorErrors(responseErrors).toString().prependIndent("  "))
+            }
+
+            if (responseInterceptorResults.isNotEmpty()) {
+                httpLogMessage.addPostHookResponseWithCurrentTime(
+                    responseInterceptorResults.last().copy(
+                        processedValue = transformedResponse,
+                        errors = responseErrors
+                    )
+                )
+            }
+
+            if (!httpLogMessage.isInternalControlRequestForMockEvent()) {
+                MockEvent(httpLogMessage).let { event -> listeners.forEach { it.onRespond(event) } }
+            }
         }
 
-        configureHostPorts()
+        configureHealthCheckModule()
     }
 
     fun getServerBinds(): Set<Pair<String, Int>> {
-        return environment.connectors.map { it.host to it.port }.toSet()
+        return server.engineConfig.connectors.map { it.host to it.port }.toSet()
     }
 
     private fun addCtrfTestResultRecord(
@@ -621,41 +623,36 @@ class HttpStub(
     private suspend fun handleSse(
         httpRequest: HttpRequest,
         httpStub: HttpStub,
-        pipelineContext: PipelineContext<Unit, ApplicationCall>
+        call: ApplicationCall
     ) {
         logger.log("Incoming subscription on URL path ${httpRequest.path} ")
-        val channel: Channel<SseEvent> = Channel(10, BufferOverflow.DROP_OLDEST)
-        val broadcastChannel: BroadcastChannel<SseEvent> = channel.broadcast()
-        httpStub.broadcastChannels.add(broadcastChannel)
-
-        val events: ReceiveChannel<SseEvent> = broadcastChannel.openSubscription()
+        val channel: Channel<SseEvent> = Channel(capacity = 1)
+        httpStub.broadcastChannels.add(channel)
 
         try {
-            pipelineContext.call.respondSse(events, sseBuffer, httpRequest)
+            call.respondSse(channel, sseBuffer, httpRequest)
 
-            httpStub.broadcastChannels.remove(broadcastChannel)
+            httpStub.broadcastChannels.remove(channel)
 
             close(
-                events,
                 channel,
-                "Events handle was already closed after handling all events",
                 "Channel was already handled after handling all events"
             )
         } catch (e: Throwable) {
             logger.log(e, "Exception in the SSE module")
 
-            httpStub.broadcastChannels.remove(broadcastChannel)
+            httpStub.broadcastChannels.remove(channel)
 
             close(
-                events,
                 channel,
-                "Events handle threw an exception on closing",
                 "Channel through an exception on closing"
             )
+
+            if (e is CancellationException) throw e
         }
     }
 
-    private fun ApplicationEngineEnvironmentBuilder.configureHostPorts() {
+    private fun NettyApplicationEngine.Configuration.configureHostPorts() {
         val hostPortList = getHostAndPortList()
         mtlsEnabledByPort.clear()
         validateTlsConfigurationByPort(hostPortList)
@@ -816,7 +813,7 @@ class HttpStub(
         }
     }
 
-    private fun Application.configure(CORS: ApplicationPlugin<CORSConfig>) {
+    private fun Application.configureCors() {
         install(CORS) {
             allowMethod(HttpMethod.Options)
             allowMethod(HttpMethod.Get)
@@ -937,18 +934,7 @@ class HttpStub(
         return httpRequest.method?.toLowerCasePreservingASCIIRules() == "delete" && httpRequest.path?.startsWith("/_specmatic/$TRANSIENT_MOCK/") == true
     }
 
-    private fun close(
-        events: ReceiveChannel<SseEvent>,
-        channel: Channel<SseEvent>,
-        eventsError: String,
-        channelError: String
-    ) {
-        try {
-            events.cancel()
-        } catch (e: Throwable) {
-            logger.log("$eventsError (${exceptionCauseMessage(e)})")
-        }
-
+    private fun close(channel: Channel<SseEvent>, channelError: String) {
         try {
             channel.cancel()
         } catch (e: Throwable) {
@@ -993,7 +979,8 @@ class HttpStub(
         return request
     }
 
-    private val server: ApplicationEngine = embeddedServer(Netty, environment, configure = {
+    private fun NettyApplicationEngine.Configuration.configureHttpStubEngine() {
+        configureHostPorts()
         this.callGroupSize = 20
         this.channelPipelineConfig = {
             val localAddress = channel().localAddress() as? InetSocketAddress
@@ -1010,7 +997,13 @@ class HttpStub(
                 }
             }
         }
-    })
+    }
+
+    private val server = embeddedServer(
+        factory = Netty,
+        module = { configureHttpStubModule() },
+        configure = { configureHttpStubEngine() },
+    )
 
     private fun handleFetchLoadLogRequest(): HttpStubResponse =
         HttpStubResponse(HttpResponse.ok(StringValue(LogTail.getSnapshot())))
@@ -1130,8 +1123,17 @@ class HttpStub(
             } else if (sseEvent.bufferIndex == null) {
                 logger.debug("Broadcasting event: $sseEvent")
 
-                for (channel in broadcastChannels) {
-                    channel.send(sseEvent)
+                val subscribers = synchronized(broadcastChannels) { broadcastChannels.toList() }
+                for (channel in subscribers) {
+                    try {
+                        channel.send(sseEvent)
+                    } catch (_: CancellationException) {
+                        currentCoroutineContext().ensureActive()
+                        broadcastChannels.remove(channel)
+                    } catch (_: ClosedSendChannelException) {
+                        currentCoroutineContext().ensureActive()
+                        broadcastChannels.remove(channel)
+                    }
                 }
             } else {
                 logger.debug("Adding event to buffer: $sseEvent")
@@ -1148,6 +1150,7 @@ class HttpStub(
                 )
             )
         } catch (e: Throwable) {
+            if (e is CancellationException) currentCoroutineContext().ensureActive()
             HttpStubResponse(
                 HttpResponse(
                     status = 500,
@@ -1360,46 +1363,44 @@ private suspend fun bodyFromCall(call: ApplicationCall): Triple<Value, Map<Strin
             val multiPartData = call.receiveMultipart()
             val boundary = call.request.contentType().parameter("boundary") ?: "boundary"
 
-            val parts = multiPartData.readAllParts().map {
-                when (it) {
-                    is PartData.FileItem -> {
-                        MultiPartContentValue(
-                            name = it.name ?: "",
-                            content = it.provider().asStream().use { inputStream ->
-                                BinaryValue(inputStream.readBytes())
-                            },
+            val parts = multiPartData.asFlow().map { part ->
+                val converted = try {
+                    when (part) {
+                        is PartData.FileItem -> MultiPartContentValue(
+                            name = part.name ?: "",
+                            content = BinaryValue(part.provider().readBuffer().use { it.readByteArray() }),
                             boundary = boundary,
-                            specifiedContentType = it.contentType?.let { contentType -> "${contentType.contentType}/${contentType.contentSubtype}" },
-                            contentEncoding = it.headers[HttpHeaders.ContentEncoding],
-                            filename = it.originalFileName,
+                            specifiedContentType = part.contentType?.let { contentType -> "${contentType.contentType}/${contentType.contentSubtype}" },
+                            contentEncoding = part.headers[HttpHeaders.ContentEncoding],
+                            filename = part.originalFileName,
                         )
-                    }
 
-                    is PartData.FormItem -> {
-                        MultiPartContentValue(
-                            it.name ?: "",
-                            StringValue(it.value),
-                            boundary,
-                            specifiedContentType = it.contentType?.let { contentType -> "${contentType.contentType}/${contentType.contentSubtype}" },
-                            contentEncoding = it.headers[HttpHeaders.ContentEncoding]
-                        )
-                    }
-
-                    is PartData.BinaryItem -> {
-                        MultiPartContentValue(
-                            name = it.name ?: "",
-                            content = it.provider().asStream().use { input -> BinaryValue(input.readBytes()) },
+                        is PartData.FormItem -> MultiPartContentValue(
+                            name = part.name ?: "",
+                            content = StringValue(part.value),
                             boundary = boundary,
-                            specifiedContentType = it.contentType?.let { contentType -> "${contentType.contentType}/${contentType.contentSubtype}" },
-                            contentEncoding = it.headers[HttpHeaders.ContentEncoding],
+                            specifiedContentType = part.contentType?.let { contentType -> "${contentType.contentType}/${contentType.contentSubtype}" },
+                            contentEncoding = part.headers[HttpHeaders.ContentEncoding]
                         )
-                    }
 
-                    else -> {
-                        throw UnsupportedOperationException("Unhandled PartData")
+                        is PartData.BinaryItem -> MultiPartContentValue(
+                            name = part.name ?: "",
+                            content = BinaryValue(part.provider().use { it.readByteArray() }),
+                            boundary = boundary,
+                            specifiedContentType = part.contentType?.let { contentType -> "${contentType.contentType}/${contentType.contentSubtype}" },
+                            contentEncoding = part.headers[HttpHeaders.ContentEncoding],
+                        )
+
+                        else -> throw UnsupportedOperationException("Unhandled PartData")
                     }
+                } catch (failure: Throwable) {
+                    runCatching { part.release() }.onFailure { if (it !== failure) failure.addSuppressed(it) }
+                    throw failure
                 }
-            }
+
+                part.release()
+                converted
+            }.toList()
 
             Triple(EmptyString, emptyMap(), parts)
         }

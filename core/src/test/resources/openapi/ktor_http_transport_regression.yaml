@@ -1,0 +1,214 @@
+openapi: 3.0.3
+info:
+  title: Ktor HTTP transport regression
+  version: 1.0.0
+paths:
+  /items/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, enum: [ok, café+] }
+    get:
+      parameters:
+        - name: filter
+          in: query
+          required: true
+          example: 'data.code=x'
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [code]
+                properties: { code: { type: string, enum: [x, y] } }
+        - { name: page, in: query, schema: { type: integer, enum: [1, 3] } }
+        - { name: X-Trace, in: header, schema: { type: string, enum: [ok, café+] } }
+        - { name: X-Mode, in: header, required: true, schema: { type: string, enum: [ brief, full ] } }
+        - { name: tags, in: query, required: true, style: form, explode: true, schema: { type: array, minItems: 1, maxItems: 2, items: { type: string, enum: [a, b] } } }
+      responses:
+        '200':
+          description: Item
+          headers:
+            X-Revision: { required: true, schema: { type: string, enum: [ r1 ] } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Item' } }
+            text/plain: { schema: { type: string, minLength: 1, maxLength: 12 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /json:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Item' } }
+      responses:
+        '201':
+          description: Created
+          headers:
+            X-Revision: { required: true, schema: { type: string, enum: [ r1 ] } }
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/Item' } }
+            text/plain: { schema: { type: string, minLength: 1, maxLength: 12 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /json-values:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, nullableLabel, nested]
+              properties:
+                enabled: { type: boolean }
+                nullableLabel: { type: string, nullable: true, maxLength: 12 }
+                nested:
+                  type: object
+                  required: [code]
+                  properties: { code: { type: string, enum: [x, y] } }
+      responses:
+        '200':
+          description: Array response
+          content:
+            application/json:
+              schema: { type: array, minItems: 1, maxItems: 2, items: { type: integer, minimum: 0, maximum: 9 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /array:
+    put:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, items: { type: integer, minimum: 0, maximum: 9 } }
+      responses:
+        '200':
+          description: XML array receipt
+          content:
+            application/xml:
+              schema:
+                type: object
+                required: [count]
+                xml: { name: receipt }
+                properties: { count: { type: integer, minimum: 0, maximum: 9 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /primitive:
+    patch:
+      requestBody:
+        required: true
+        content:
+          text/plain: { schema: { type: string, minLength: 1, maxLength: 9 } }
+      responses:
+        '200':
+          description: Plain text scalar
+          content:
+            text/plain: { schema: { type: string, enum: [ updated ] } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /xml-repeat:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/xml:
+            schema:
+              type: object
+              xml: { name: batch }
+              required: [entry]
+              properties:
+                entry:
+                  type: array
+                  minItems: 1
+                  maxItems: 2
+                  items: { type: string, enum: [café+, 東京], xml: { name: entry } }
+      responses:
+        '200':
+          description: XML receipt
+          content:
+            application/xml:
+              schema:
+                type: object
+                xml: { name: receipt }
+                required: [count]
+                properties: { count: { type: integer, enum: [2] } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /resource/{id}:
+    delete:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 8 } }
+      responses:
+        '204': { description: Deleted with no content }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /health:
+    head:
+      responses:
+        '200': { description: Healthy, headers: { X-Revision: { required: true, schema: { type: string, enum: [ r1 ] } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /preflight:
+    options:
+      responses:
+        '204': { description: No content }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /forms:
+    options:
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [ name, labels ]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 12 }
+                labels: { type: array, minItems: 2, maxItems: 2, items: { type: string, minLength: 1, maxLength: 8 } }
+      responses:
+        '200': { description: Scalar response, content: { application/json: { schema: { type: integer, minimum: 1, maximum: 5 } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /upload:
+    post:
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [note, binary, document, fileName]
+              properties:
+                filenameText: { type: string }
+                optional: { type: string, maxLength: 8 }
+                binary: { type: string, format: binary }
+                fileName: { type: string, format: binary }
+                note: { type: string, minLength: 2, maxLength: 20 }
+                document:
+                  type: object
+                  required: [label]
+                  properties: { label: { type: string, enum: [ok, 東京] } }
+            encoding:
+              note: { contentType: text/plain }
+              document: { contentType: application/json }
+              fileName: { contentType: application/octet-stream }
+              binary: { contentType: application/octet-stream }
+      responses:
+        '201': { description: Uploaded, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    trace:
+      responses:
+        '201': { description: Uploaded, content: { application/json: { schema: { $ref: '#/components/schemas/Item' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+components:
+  schemas:
+    Item:
+      type: object
+      required: [ name, count ]
+      properties:
+        count: { type: integer, enum: [0, 9] }
+        name: { type: string, enum: [ok, café+] }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message: { type: string }

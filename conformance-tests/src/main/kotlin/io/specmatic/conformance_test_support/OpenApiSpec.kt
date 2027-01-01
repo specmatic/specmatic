@@ -315,7 +315,7 @@ class OpenApiSpec(private val specFile: File) {
                 val headers = parts[0]
                 val value = parts[1]
 
-                val key = headers.lines().first().split(" ").last().split("=").last()
+                val key = headers.lines().first().split(" ").last().split("=").last().removeSurrounding("\"")
 
                 val schema = properties[key]
                 val schemaType = schema?.type ?: schema?.types?.firstOrNull()

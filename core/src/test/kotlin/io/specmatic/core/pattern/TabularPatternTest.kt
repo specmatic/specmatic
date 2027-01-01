@@ -25,7 +25,8 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.fail
-import org.springframework.web.client.RestTemplate
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.web.client.RestClient
 import java.net.URI
 import java.util.function.Consumer
 
@@ -377,11 +378,15 @@ Feature: Recursive test
         val feature = parseGherkinStringToFeature(gherkin)
 
         val response = HttpStub(feature, port = testPort()).use {
-            val restTemplate = RestTemplate()
-            restTemplate.getForObject(
-                URI.create("http://localhost:9000/"),
-                Data::class.java
-            )
+            val restClient = RestClient.builder()
+                .requestFactory(SimpleClientHttpRequestFactory())
+                .build()
+
+            restClient
+                .get()
+                .uri(URI.create("http://localhost:9000/"))
+                .retrieve()
+                .body(Data::class.java)
         }
 
         assertThat(response).isNotNull

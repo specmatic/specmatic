@@ -3,7 +3,6 @@ package io.specmatic.core.route.modules
 import com.fasterxml.jackson.databind.ObjectMapper
 import io.ktor.server.application.*
 import io.ktor.server.routing.*
-import io.ktor.util.pipeline.*
 import io.specmatic.core.HttpRequest
 import io.specmatic.core.HttpResponse
 import io.specmatic.stub.respondToKtorHttpResponse
@@ -18,7 +17,7 @@ class HealthCheckModule {
 
         fun Application.configureHealthCheckModule() {
             routing {
-                val healthCheckHandler: suspend PipelineContext<Unit, ApplicationCall>.(Unit) -> Unit = {
+                val healthCheckHandler: RoutingHandler = {
                     val healthStatus = mapOf("status" to "UP")
                     respondToKtorHttpResponse(
                         call,
