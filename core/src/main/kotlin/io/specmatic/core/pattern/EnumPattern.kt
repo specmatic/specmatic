@@ -150,13 +150,21 @@ data class EnumPattern(override val pattern: AnyPattern, val nullable: Boolean) 
         fun from(values: List<Value>, pattern: Pattern, isNullable: Boolean, isMultiType: Boolean, typeAlias: String, collectorContext: CollectorContext): EnumPattern {
             val (nullableFixed, derivedNullable) = fixNullableMismatch(values, isNullable, collectorContext)
             val (fixedValues, derivedMultiType) = fixEnumPatternMismatch(nullableFixed, pattern, isMultiType, collectorContext)
-            return collectorContext.at("enum").safely(
-                fallback = { EnumPattern(values = fixedValues, typeAlias = typeAlias, nullable = true, multiType = true) },
-                message =  "Failed to validate enum values, please check the schema, entries and nullability, defaulting to lenient enum",
-                block =  {
-                    EnumPattern(values = fixedValues, typeAlias = typeAlias, nullable = derivedNullable, multiType = derivedMultiType)
-                }
-            )
+            return runCatching {
+                EnumPattern(
+                    values = fixedValues,
+                    typeAlias = typeAlias,
+                    nullable = derivedNullable,
+                    multiType = derivedMultiType
+                )
+            }.getOrElse { e ->
+                collectorContext.at("enum").recordException(
+                    message = "Failed to validate enum definition",
+                    exception = e,
+                    fallbackHint = "Accepting the remaining enum values as nullable and without enforcing a single schema type."
+                )
+                EnumPattern(values = fixedValues, typeAlias = typeAlias, nullable = true, multiType = true)
+            }
         }
 
         private fun fixNullableMismatch(values: List<Value>, isNullable: Boolean, collectorContext: CollectorContext): Pair<List<Value>, Boolean> {

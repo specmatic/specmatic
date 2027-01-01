@@ -192,13 +192,16 @@ data class StringPattern (
                 )
             }
 
-            val regexSpec = collectorContext.at("pattern").safely(
-                fallback = { null },
-                message = "Invalid or unsupported regex format",
-                ruleViolation = OpenApiLintViolations.INVALID_REGEX_FORMAT
-            ) {
-                if (regex == null) return@safely null
-                RegExSpec(regex)
+            val regexSpec = runCatching {
+                regex?.let { RegExSpec(it) }
+            }.getOrElse { e ->
+                collectorContext.at("pattern").recordException(
+                    message = "Invalid or unsupported regex pattern \"$regex\"",
+                    ruleViolation = OpenApiLintViolations.INVALID_REGEX_FORMAT,
+                    exception = e,
+                    fallbackHint = "Ignoring this pattern constraint; any string matching the remaining constraints will be accepted."
+                )
+                null
             }
 
             val effectiveRegex: String? = regexSpec?.let {
@@ -217,7 +220,7 @@ data class StringPattern (
                 regex.takeIf { regexMatchesMinLength && regexMatchesMaxLength }
             }
 
-            return collectorContext.safely(fallback = { StringPattern() }) {
+            return runCatching {
                 StringPattern(
                     example = example,
                     regex = effectiveRegex,
@@ -226,6 +229,13 @@ data class StringPattern (
                     downsampledMax = stringConstraints.downsampledMax,
                     downsampledMin = stringConstraints.downsampledMin,
                 )
+            }.getOrElse { e ->
+                collectorContext.recordException(
+                    message = "Failed to apply string constraints to this schema",
+                    exception = e,
+                    fallbackHint = "Accepting any string without its declared minLength, maxLength, or pattern constraints."
+                )
+                StringPattern()
             }
         }
     }

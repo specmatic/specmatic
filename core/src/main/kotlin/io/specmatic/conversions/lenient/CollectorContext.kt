@@ -33,19 +33,6 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
         return CollectorContext(collector, newSegments)
     }
 
-    fun <T> safely(
-        fallback: () -> T,
-        message: String? = null,
-        ruleViolation: RuleViolation? = null,
-        fallbackHint: String? = null,
-        block: (CollectorContext) -> T
-    ): T {
-        return runCatching { block(this) }.getOrElse { e ->
-            recordException(message, e, ruleViolation, fallbackHint)
-            fallback()
-        }
-    }
-
     fun <T> check(value: T, isValid: CollectorContext.(T) -> Boolean): DiagnosticMessage<T> {
         return DiagnosticMessageBuilder(this, value = value, isValid = isValid(value))
     }
@@ -65,11 +52,10 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
     fun attempt(
         message: String? = null,
         ruleViolation: RuleViolation? = null,
-        fallbackHint: String? = null,
         block: (CollectorContext) -> Unit
     ): Boolean {
         return runCatching { block(this); true }.getOrElse { e ->
-            recordException(message, e, ruleViolation, fallbackHint)
+            recordEntry(exceptionFailure(e, message, ruleViolation))
             false
         }
     }
@@ -81,7 +67,7 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
         fallbackHint: String? = null
     ) {
         val failure = Result.Failure(message = message, isPartial = isWarning, ruleViolation = ruleViolation)
-        recordError(failure, fallbackHint)
+        recordEntry(failure.breadCrumb(pathOrRoot), fallbackHint)
     }
 
     fun buildPath(name: String): String {
@@ -95,22 +81,24 @@ data class CollectorContext(private val collector: DiagnosticCollector = Diagnos
 
     fun toCollector(): DiagnosticCollector = collector
 
-    private fun recordException(
-        message: String?,
+    fun recordException(
+        message: String,
         exception: Throwable,
-        ruleViolation: RuleViolation? = null,
-        fallbackHint: String? = null
+        fallbackHint: String,
+        ruleViolation: RuleViolation? = null
     ) {
-        val exceptionFailure = exception.toFailure()
-        recordError(if (message != null) {
-            Result.Failure(message = message, cause = exceptionFailure, ruleViolation = ruleViolation)
-        } else {
-            ruleViolation?.let { exceptionFailure.withRuleViolation(it) } ?: exceptionFailure
-        }, fallbackHint)
+        recordEntry(exceptionFailure(exception, message, ruleViolation), fallbackHint)
     }
 
-    private fun recordError(failure: Result.Failure, fallbackHint: String? = null) =
-        recordEntry(failure.breadCrumb(pathOrRoot), fallbackHint)
+    private fun exceptionFailure(exception: Throwable, message: String?, ruleViolation: RuleViolation?): Result.Failure {
+        val cause = exception.toFailure()
+        val failure = when {
+            message != null -> Result.Failure(message = message, cause = cause, ruleViolation = ruleViolation)
+            ruleViolation != null -> cause.withRuleViolation(ruleViolation)
+            else -> cause
+        }
+        return failure.breadCrumb(pathOrRoot)
+    }
 
     fun <T: Number> requireMinimum(name: String, value: T, minimum: T, ruleViolation: RuleViolation, message: ((T, T) -> String)? = null): T {
         val valueInBigDecimal = value.toBigDecimal()

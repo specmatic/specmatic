@@ -1957,10 +1957,14 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) {
+                        totalIssues(1)
+                        totalViolations(1)
+                        toContainText("Fallback applied: Ignoring this pattern constraint")
+                    }
                     assert("paths./test.get.responses.200.content.application/json.schema.pattern") {
                         toContainViolation(OpenApiLintViolations.INVALID_REGEX_FORMAT)
-                        toContainText("Invalid or unsupported regex format")
+                        toContainText("Invalid or unsupported regex pattern")
                     }
                 },
                 multiVersionLenientCase(name = "ref string invalid regex", *OpenApiVersion.allVersions()) {
@@ -1987,10 +1991,14 @@ class LenientParserTest {
                             }
                         }
                     }
-                    assert(RuleViolationAssertion.ALL_ISSUES) { totalIssues(1); totalViolations(1) }
+                    assert(RuleViolationAssertion.ALL_ISSUES) {
+                        totalIssues(1)
+                        totalViolations(1)
+                        toContainText("Fallback applied: Ignoring this pattern constraint")
+                    }
                     assert("components.schemas.BadRegex.pattern") {
                         toContainViolation(OpenApiLintViolations.INVALID_REGEX_FORMAT)
-                        toContainText("Invalid or unsupported regex format")
+                        toContainText("Invalid or unsupported regex pattern")
                     }
                 },
 

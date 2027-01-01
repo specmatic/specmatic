@@ -710,13 +710,21 @@ class OpenApiSpecification(
         val componentSchemasContext = rootContext.at("components").at("schemas")
         return openApiSchemas().filterNot { withPatternDelimiters(it.key) in patterns }.map {
             val schemaContext = componentSchemasContext.at(it.key)
-            withPatternDelimiters(it.key) to schemaContext.safely(
-                message = "Failed to convert schema to internal format, defaulting to any schema",
-                fallback = { AnythingPattern },
-                block = { schemaScope ->
-                    toSpecmaticPattern(schema = it.value, typeStack = emptyList(), patternName = it.key, collectorContext = schemaScope)
-                }
-            )
+            withPatternDelimiters(it.key) to runCatching {
+                toSpecmaticPattern(
+                    schema = it.value,
+                    typeStack = emptyList(),
+                    patternName = it.key,
+                    collectorContext = schemaContext
+                )
+            }.getOrElse { e ->
+                schemaContext.recordException(
+                    message = "Could not parse schema \"${it.key}\"",
+                    exception = e,
+                    fallbackHint = "Accepting any value instead of validating against schema \"${it.key}\"."
+                )
+                AnythingPattern
+            }
         }.toMap()
     }
 
@@ -4500,25 +4508,25 @@ class OpenApiSpecification(
         ).filter { (_, value) -> value != null }.map { (key, value) -> key to value!! }.toMap()
     }
 
-    private fun Schema<*>.toSpecmaticPattern(patternName: String, typeStack: List<String>, collectorContext: CollectorContext): Pattern = collectorContext.safely(fallback = { AnythingPattern }, message = "Failed to convert schema to internal representation, defaulting to any schema") {
-        if (this.`$ref` != null) return@safely handleReference(this, typeStack, patternName, collectorContext)
-        if (this.allOf != null) return@safely handleAllOf(this, typeStack, patternName, collectorContext)
-        if (this.oneOf != null) return@safely handleOneOf(this, typeStack, patternName, collectorContext)
-        if (this.anyOf != null) return@safely handleAnyOf(this, typeStack, patternName, collectorContext)
+    private fun Schema<*>.toSpecmaticPattern(patternName: String, typeStack: List<String>, collectorContext: CollectorContext): Pattern = runCatching {
+        if (this.`$ref` != null) return@runCatching handleReference(this, typeStack, patternName, collectorContext)
+        if (this.allOf != null) return@runCatching handleAllOf(this, typeStack, patternName, collectorContext)
+        if (this.oneOf != null) return@runCatching handleOneOf(this, typeStack, patternName, collectorContext)
+        if (this.anyOf != null) return@runCatching handleAnyOf(this, typeStack, patternName, collectorContext)
 
         val thisExtensions = this.extensions.orEmpty()
         if (this.const != null || thisExtensions[X_CONST_EXPLICIT]?.toString().toBoolean()) {
-            return@safely exactPattern(toValue(this.const), patternName)
+            return@runCatching exactPattern(toValue(this.const), patternName)
         }
 
         val example = extractFirstExampleAsString()
         val declaredTypes = types ?: setOfNotNull(type)
         val effectiveTypes = declaredTypes.filter { it != NULL_TYPE }
 
-        if (enum != null) return@safely enumPattern(this, patternName, declaredTypes.toList(), collectorContext, example)
-        if (effectiveTypes.size > 1) return@safely handleMultiType(this, collectorContext, typeStack, patternName, declaredTypes.toList(), example)
+        if (enum != null) return@runCatching enumPattern(this, patternName, declaredTypes.toList(), collectorContext, example)
+        if (effectiveTypes.size > 1) return@runCatching handleMultiType(this, collectorContext, typeStack, patternName, declaredTypes.toList(), example)
 
-        return@safely when (effectiveTypes.firstOrNull()) {
+        return@runCatching when (effectiveTypes.firstOrNull()) {
             // Primitives
             "string" -> when (this.format) {
                 "email" -> EmailPattern(example = example)
@@ -4562,6 +4570,15 @@ class OpenApiSpecification(
 
             else -> unknownSchemaToSpecmaticPattern(this, patternName, typeStack, collectorContext)
         }
+    }.getOrElse { e ->
+        val schemaLabel = patternName.takeIf(String::isNotBlank)?.let { " \"$it\"" }.orEmpty()
+        val targetSchema = patternName.takeIf(String::isNotBlank)?.let { "schema \"$it\"" } ?: "this schema"
+        collectorContext.recordException(
+            message = "Could not parse schema$schemaLabel",
+            exception = e,
+            fallbackHint = "Accepting any value instead of validating against $targetSchema."
+        )
+        AnythingPattern
     }
 
     private fun unknownSchemaToSpecmaticPattern(schema: Schema<*>, patternName: String, typeStack: List<String>, collectorContext: CollectorContext): Pattern {
@@ -4703,7 +4720,14 @@ class OpenApiSpecification(
         ruleViolation: () -> RuleViolation? = { null },
         isWarning: Boolean = false
     ): T {
-        val parameter = this.safely(fallback = { null }) { extract() }
+        val parameter = runCatching { extract() }.getOrElse { e ->
+            this.recordException(
+                message = "Failed to read this OpenAPI definition",
+                exception = e,
+                fallbackHint = "Treating this definition as missing."
+            )
+            null
+        }
         return this.checkOptional(value = parameter, isValid = { parameter != null })
             .violation(ruleViolation)
             .message(message)

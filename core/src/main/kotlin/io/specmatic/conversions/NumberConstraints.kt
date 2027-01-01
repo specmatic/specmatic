@@ -26,7 +26,7 @@ data class NumberConstraints(
 ) {
     private val smallestInc = BigDecimal("1")
 
-    fun toPattern(collectorContext: CollectorContext): NumberPattern = collectorContext.safely(fallback = { NumberPattern() }) {
+    fun toPattern(collectorContext: CollectorContext): NumberPattern = runCatching {
         val effectiveMinLength = minLength?.let { checkMinLength(it, collectorContext) }
         val effectiveMaxLength = maxLength?.let { checkMaxLength(it, effectiveMinLength, collectorContext) }
         val (correctedMin, correctedMax) = computeNumericBounds(collectorContext)
@@ -41,6 +41,13 @@ data class NumberConstraints(
             isDoubleFormat = isDoubleFormat,
             boundaryTestingEnabled = isBoundaryTestingEnabled
         )
+    }.getOrElse { e ->
+        collectorContext.recordException(
+            message = "Failed to apply numeric constraints to this schema",
+            exception = e,
+            fallbackHint = "Accepting any valid number without its declared bounds or length constraints."
+        )
+        NumberPattern()
     }
 
     private fun checkMinLength(min: Int?, collectorContext: CollectorContext): Int? {
