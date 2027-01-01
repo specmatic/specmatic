@@ -7,6 +7,10 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verifyOrder
+import java.util.concurrent.CompletableFuture
 import java.util.function.Consumer
 
 internal class ExternalCommandTest {
@@ -58,6 +62,34 @@ internal class ExternalCommandTest {
             } else {
                 assertThat(commandOutput).contains("$key=$value")
             }
+        }
+    }
+
+    @Test
+    fun `interruption is propagated only after the process exits`() {
+        val process = mockk<Process>()
+        val interruption = InterruptedException()
+        val completion = mockk<CompletableFuture<Process>>()
+
+        every { completion.join() } returns process
+        every { process.onExit() } returns completion
+        every { process.waitFor() } throws interruption
+
+        try {
+            val failure = assertThrows(InterruptedException::class.java) {
+                process.waitForCompletion()
+            }
+
+            verifyOrder {
+                process.waitFor()
+                process.onExit()
+                completion.join()
+            }
+
+            assertThat(failure).isSameAs(interruption)
+            assertThat(Thread.currentThread().isInterrupted).isTrue()
+        } finally {
+            Thread.interrupted()
         }
     }
 
