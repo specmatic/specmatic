@@ -60,8 +60,10 @@ data class HttpClient(
         return try {
             requestTransportInfo.set(TransportInfo())
             runBlocking {
-                val ktorResponse: io.ktor.client.statement.HttpResponse = httpClient.value.request(url) {
-                    requestWithFileContent.buildKTORRequest(this)
+                val ktorResponse: io.ktor.client.statement.HttpResponse = retryUntilConnected(baseURL) {
+                    httpClient.value.request(url) {
+                        requestWithFileContent.buildKTORRequest(this)
+                    }
                 }
 
                 val outboundRequest: HttpRequest = ktorHttpRequestToHttpRequestForLogging(ktorResponse.request, requestWithFileContent)
