@@ -59,7 +59,7 @@ dependencies {
     // Swagger Parser pulls in Rhino 1.7.7.2 through its legacy converter.
     implementation("org.mozilla:rhino:1.7.15.1")
 
-    implementation("dk.brics:automaton:1.12-4")
+    implementation("dk.brics:automaton:1.13-1")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.5")
     testImplementation("org.assertj:assertj-core:3.27.7")
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
